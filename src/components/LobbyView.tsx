@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Bot, Check, Copy, LogOut, Play, Plus, Trash2, Trophy, Users, Volume2, VolumeX } from 'lucide-react';
+import { ASSETS } from '../game/assets';
 import { TEAMS } from '../game/board';
 import type { RoomSettings, RoomState } from '../game/types';
 import { BrandLogo } from './BrandLogo';
@@ -69,7 +70,7 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
     <div
       className="min-h-screen w-full flex flex-col p-4 sm:p-6 lg:p-8"
       style={{
-        backgroundImage: `linear-gradient(rgba(10,34,27,0.88), rgba(14,47,38,0.92)), url('/src/assets/images/board_felt_texture_1797939853804.jpg')`,
+        backgroundImage: `linear-gradient(rgba(10,34,27,0.88), rgba(14,47,38,0.92)), url(${ASSETS.feltBg})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}

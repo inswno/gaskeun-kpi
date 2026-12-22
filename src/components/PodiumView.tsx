@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Award, Flame, Quote, RotateCcw, Trophy } from 'lucide-react';
+import { ASSETS } from '../game/assets';
 import { TEAMS } from '../game/board';
 import { GENZ_BOTTOM_QUOTES, GENZ_CLOSING_QUOTES, GENZ_WINNER_QUOTES } from '../game/data';
 import type { RoomState } from '../game/types';
@@ -40,7 +41,7 @@ export function PodiumView({ room, onOpenWheel, onReset }: PodiumViewProps) {
     <div
       className="min-h-screen w-full flex items-center justify-center p-4 sm:p-8"
       style={{
-        backgroundImage: `linear-gradient(rgba(10,34,27,0.88), rgba(14,47,38,0.95)), url('/src/assets/images/board_felt_texture_1797939853804.jpg')`,
+        backgroundImage: `linear-gradient(rgba(10,34,27,0.88), rgba(14,47,38,0.95)), url(${ASSETS.feltBg})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}
@@ -50,7 +51,7 @@ export function PodiumView({ room, onOpenWheel, onReset }: PodiumViewProps) {
         <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5 pb-5 border-b border-[#DCD4C1]">
           <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden bg-[#0E2F26] border-2 border-[#D99B26] shrink-0">
             <img
-              src="/src/assets/images/trophy_emblem_1797939853283.jpg"
+              src={ASSETS.trophy}
               alt="Trofi Juara GASKEUN KPI"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"

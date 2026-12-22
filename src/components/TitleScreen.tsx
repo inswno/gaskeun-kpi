@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Users, Wifi } from 'lucide-react';
+import { ASSETS } from '../game/assets';
 import type { GameMode, PlayStyle } from '../game/types';
 import { BrandLogo } from './BrandLogo';
 
@@ -40,7 +41,7 @@ export function TitleScreen({ connected, error, initialRoomCode, onCreate, onJoi
     <div
       className="relative min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-8 overflow-hidden"
       style={{
-        backgroundImage: `url('/src/assets/images/hero_tabletop_bg_1797939855041.jpg')`,
+        backgroundImage: `url(${ASSETS.heroBg})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}

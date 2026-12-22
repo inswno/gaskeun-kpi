@@ -10,6 +10,7 @@ import { PodiumView } from './components/PodiumView';
 import { QuizModal } from './components/QuizModal';
 import { TenderModal } from './components/TenderModal';
 import { TitleScreen } from './components/TitleScreen';
+import { ASSETS } from './game/assets';
 import { sound } from './game/sound';
 import { useGameSocket } from './game/useGameSocket';
 
@@ -140,7 +141,7 @@ export default function App() {
     <div
       className="min-h-screen w-full flex flex-col overflow-hidden"
       style={{
-        backgroundImage: `linear-gradient(rgba(10,34,27,0.86), rgba(10,34,27,0.92)), url('/src/assets/images/board_felt_texture_1797939853804.jpg')`,
+        backgroundImage: `linear-gradient(rgba(10,34,27,0.86), rgba(10,34,27,0.92)), url(${ASSETS.feltBg})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}

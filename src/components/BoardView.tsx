@@ -14,6 +14,7 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
+import { ASSETS } from '../game/assets';
 import { BOARD_TILES } from '../game/board';
 import type { BoardTile, PlayerState, PowerUpType, RoomState, TileType } from '../game/types';
 import { PlayerToken } from './PlayerToken';
@@ -131,7 +132,7 @@ export function BoardView({ room, myPlayerId, onRoll, onUsePowerUp }: BoardViewP
       <div
         className="w-full max-w-[760px] aspect-square grid grid-cols-7 grid-rows-7 gap-1 sm:gap-2 p-1.5 sm:p-3 rounded-2xl border-2 sm:border-4 border-[#4A2E20] shadow-2xl"
         style={{
-          backgroundImage: `linear-gradient(rgba(14,47,38,0.88), rgba(10,34,27,0.92)), url('/src/assets/images/board_felt_texture_1797939853804.jpg')`,
+          backgroundImage: `linear-gradient(rgba(14,47,38,0.88), rgba(10,34,27,0.92)), url(${ASSETS.feltBg})`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
         }}

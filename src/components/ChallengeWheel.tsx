@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Flame, RotateCcw, Sparkles } from 'lucide-react';
+import { ASSETS } from '../game/assets';
 import { sound } from '../game/sound';
 import type { RoomState } from '../game/types';
 import { PlayerToken } from './PlayerToken';
@@ -89,7 +90,7 @@ export function ChallengeWheel({ room, onSpin, onComplete, onReset }: ChallengeW
     <div
       className="min-h-screen w-full flex items-center justify-center p-4 sm:p-8"
       style={{
-        backgroundImage: `linear-gradient(rgba(10,34,27,0.9), rgba(14,47,38,0.95)), url('/src/assets/images/board_felt_texture_1797939853804.jpg')`,
+        backgroundImage: `linear-gradient(rgba(10,34,27,0.9), rgba(14,47,38,0.95)), url(${ASSETS.feltBg})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}
