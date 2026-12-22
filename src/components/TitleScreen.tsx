@@ -58,7 +58,10 @@ export function TitleScreen({ connected, error, initialRoomCode, onCreate, onJoi
             <h1 className="font-display text-4xl sm:text-6xl font-extrabold tracking-tight text-[#FCFBF7] text-balance leading-[1.02] drop-shadow-md">
               GASKEUN KPI
             </h1>
-            <p className="text-sm sm:text-base text-[#ECE7DA]/90 mt-2.5 max-w-md mx-auto">
+            <p className="text-xs sm:text-sm font-semibold text-[#ECC062] tracking-wide mt-1.5">
+              Kuis · Poin · Icebreaking
+            </p>
+            <p className="text-sm sm:text-base text-[#ECE7DA]/90 mt-2 max-w-md mx-auto">
               Kerja santai tapi poin tetap slay. Kuis kantor sampai info dunia, misi biar makin bestie — yang paling bawah siap kena tantangan.
             </p>
           </div>
