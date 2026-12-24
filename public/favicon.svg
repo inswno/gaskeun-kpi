@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88" role="img" aria-label="GASKEUN KPI">
+  <defs>
+    <radialGradient id="gk-bg" cx="30%" cy="22%" r="85%">
+      <stop offset="0%" stop-color="#1E604C" />
+      <stop offset="55%" stop-color="#0E3026" />
+      <stop offset="100%" stop-color="#061914" />
+    </radialGradient>
+    <linearGradient id="gk-rim" x1="10%" y1="6%" x2="90%" y2="94%">
+      <stop offset="0%" stop-color="#F8DE95" />
+      <stop offset="48%" stop-color="#D99B26" />
+      <stop offset="100%" stop-color="#9A6612" />
+    </linearGradient>
+    <linearGradient id="gk-bar1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4ADEB0" />
+      <stop offset="100%" stop-color="#1A7A5E" />
+    </linearGradient>
+    <linearGradient id="gk-bar2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F6D57C" />
+      <stop offset="100%" stop-color="#C88A1A" />
+    </linearGradient>
+    <linearGradient id="gk-bar3" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFF7E2" />
+      <stop offset="100%" stop-color="#ECC062" />
+    </linearGradient>
+    <linearGradient id="gk-arrow" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FCFBF7" />
+      <stop offset="100%" stop-color="#FFF9E6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer enamel badge -->
+  <rect x="4" y="4" width="80" height="80" rx="23" fill="url(#gk-bg)" stroke="url(#gk-rim)" stroke-width="5" />
+
+  <!-- Subtle inner brass frame -->
+  <rect x="11.5" y="11.5" width="65" height="65" rx="16.5" fill="none" stroke="#F8DE95" stroke-width="1.2" opacity="0.28" />
+
+  <!-- Minimal top-left sparkle -->
+  <path
+    d="M24 19 L25.6 23.4 L30 25 L25.6 26.6 L24 31 L22.4 26.6 L18 25 L22.4 23.4 Z"
+    fill="#F8DE95"
+    opacity="0.95"
+  />
+
+  <!-- Sculpted rising KPI bars -->
+  <rect x="20" y="52" width="12" height="17" rx="3.5" fill="url(#gk-bar1)" />
+  <rect x="37" y="41" width="12" height="28" rx="3.5" fill="url(#gk-bar2)" />
+  <rect x="54" y="30" width="12" height="39" rx="3.5" fill="url(#gk-bar3)" />
+
+  <!-- Soft emerald shadow under arrow so it pops crisply -->
+  <path
+    d="M20 46 L37 31 L47 38 L66 19"
+    fill="none"
+    stroke="#071C16"
+    stroke-width="8.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.65"
+  />
+  <path
+    d="M54 19 H67 V32"
+    fill="none"
+    stroke="#071C16"
+    stroke-width="8.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.65"
+  />
+
+  <!-- Bold upward breakout arrow -->
+  <path
+    d="M20 46 L37 31 L47 38 L66 19"
+    fill="none"
+    stroke="url(#gk-arrow)"
+    stroke-width="5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M54 19 H67 V32"
+    fill="none"
+    stroke="url(#gk-arrow)"
+    stroke-width="5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

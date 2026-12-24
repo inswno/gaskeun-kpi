@@ -1,17 +1,34 @@
 export type TileType =
   | 'START'
-  | 'KUIS_AKUNTANSI'
-  | 'KUIS_KEUANGAN'
+  | 'KUIS_KEU_PAJAK'
   | 'KUIS_PROCUREMENT'
   | 'KUIS_UMUM'
-  | 'KUIS_SOSIAL'
+  | 'KUIS_MATEMATIKA'
+  | 'KUIS_ISLAM'
+  | 'KUIS_POP'
+  | 'KUIS_KARIER'
   | 'BONUS'
   | 'TENDER'
   | 'AUDIT'
   | 'REIMBURSE'
   | 'CHALLENGE';
 
-export type QuizCategory = 'AKUNTANSI' | 'KEUANGAN' | 'PROCUREMENT' | 'UMUM' | 'SOSIAL';
+export type QuizCategory =
+  | 'KEU_PAJAK'
+  | 'PROCUREMENT'
+  | 'UMUM'
+  | 'MATEMATIKA'
+  | 'AGAMA_ISLAM'
+  | 'POP_CULTURE'
+  | 'KARIER_GENZ';
+
+export interface QuizCategoryMeta {
+  id: QuizCategory;
+  label: string;
+  shortLabel: string;
+  description: string;
+  color: string;
+}
 
 export type GameMode = 'INDIVIDUAL' | 'TEAM';
 export type PlayStyle = 'ONLINE' | 'LOCAL';
@@ -113,6 +130,7 @@ export interface RoomSettings {
   mode: GameMode;
   playStyle: PlayStyle;
   totalRounds: number;
+  selectedCategories: QuizCategory[];
   rewards: [string, string, string];
   challenges: string[];
   quizTimerSec: number;

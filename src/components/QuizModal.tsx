@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { getCategoryMeta } from '../game/data';
 import type { RoomState } from '../game/types';
 import { PlayerToken } from './PlayerToken';
 
@@ -63,16 +64,7 @@ export function QuizModal({ room, myPlayerId, onAnswer }: QuizModalProps) {
 
   if (!quiz) return null;
 
-  const catLabel =
-    quiz.question.category === 'AKUNTANSI'
-      ? 'Akuntansi'
-      : quiz.question.category === 'KEUANGAN'
-      ? 'Keuangan'
-      : quiz.question.category === 'PROCUREMENT'
-      ? 'Procurement'
-      : quiz.question.category === 'UMUM'
-      ? 'Pengetahuan Umum'
-      : 'Pengetahuan Sosial';
+  const catLabel = getCategoryMeta(quiz.question.category).label;
 
   return (
     <div className="fixed inset-0 z-40 bg-[#051410]/78 flex items-center justify-center p-4">

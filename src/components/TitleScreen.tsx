@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ArrowRight, Users, Wifi } from 'lucide-react';
+import { ArrowRight, BookOpen, Users, Wifi } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import type { GameMode, PlayStyle } from '../game/types';
 import { BrandLogo } from './BrandLogo';
+import { QuickGuideModal } from './QuickGuideModal';
 
 const SAVED_NAME_KEY = 'gaskeun_kpi_name';
 
@@ -26,6 +27,7 @@ export function TitleScreen({ connected, busy = false, error, initialRoomCode, o
   const [joinCode, setJoinCode] = useState(initialRoomCode);
   const [mode, setMode] = useState<GameMode>('INDIVIDUAL');
   const [showJoin, setShowJoin] = useState(Boolean(initialRoomCode));
+  const [showGuide, setShowGuide] = useState(false);
 
   const effectiveName = name.trim() || 'Kapten Tim';
 
@@ -65,6 +67,14 @@ export function TitleScreen({ connected, busy = false, error, initialRoomCode, o
             <p className="text-sm sm:text-base text-[#ECE7DA]/90 mt-2 max-w-md mx-auto">
               Kerja santai tapi poin tetap slay. Kuis kantor sampai info dunia, misi biar makin bestie — yang paling bawah siap kena tantangan.
             </p>
+            <button
+              type="button"
+              onClick={() => setShowGuide(true)}
+              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0A221B]/72 hover:bg-[#1C5242] border border-[#ECC062]/35 text-xs font-semibold text-[#ECC062] transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Panduan Singkat
+            </button>
           </div>
         </div>
 
@@ -181,6 +191,8 @@ export function TitleScreen({ connected, busy = false, error, initialRoomCode, o
           Space Lempar Dadu · 1–4 Pilih Jawaban · Enter Lanjut
         </p>
       </main>
+
+      <QuickGuideModal open={showGuide} onClose={() => setShowGuide(false)} />
     </div>
   );
 }

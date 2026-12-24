@@ -8,32 +8,32 @@ import type { BoardTile, TeamMeta } from './types';
 export const BOARD_TILES: BoardTile[] = [
   // Top row (left to right)
   { id: 0, type: 'START', label: 'Gajian', shortLabel: 'START', gridCol: 1, gridRow: 1 },
-  { id: 1, type: 'KUIS_AKUNTANSI', label: 'Kuis Akuntansi', shortLabel: 'Akuntansi', gridCol: 2, gridRow: 1 },
+  { id: 1, type: 'KUIS_KEU_PAJAK', label: 'Akuntansi, Keu & Pajak', shortLabel: 'Keu & Pajak', gridCol: 2, gridRow: 1 },
   { id: 2, type: 'BONUS', label: 'Kas Masuk', shortLabel: 'Bonus', gridCol: 3, gridRow: 1 },
   { id: 3, type: 'KUIS_PROCUREMENT', label: 'Kuis Procurement', shortLabel: 'Procure', gridCol: 4, gridRow: 1 },
   { id: 4, type: 'REIMBURSE', label: 'Kartu Klaim', shortLabel: 'Klaim', gridCol: 5, gridRow: 1 },
-  { id: 5, type: 'KUIS_KEUANGAN', label: 'Kuis Keuangan', shortLabel: 'Keuangan', gridCol: 6, gridRow: 1 },
+  { id: 5, type: 'KUIS_MATEMATIKA', label: 'Kuis Matematika', shortLabel: 'Math', gridCol: 6, gridRow: 1 },
   { id: 6, type: 'TENDER', label: 'Tender Kilat', shortLabel: 'Tender', gridCol: 7, gridRow: 1 },
 
   // Right column (top to bottom)
   { id: 7, type: 'AUDIT', label: 'Audit Mendadak', shortLabel: 'Audit', gridCol: 7, gridRow: 2 },
   { id: 8, type: 'KUIS_UMUM', label: 'Pengetahuan Umum', shortLabel: 'Umum', gridCol: 7, gridRow: 3 },
   { id: 9, type: 'CHALLENGE', label: 'Misi Kedekatan', shortLabel: 'Kompak', gridCol: 7, gridRow: 4 },
-  { id: 10, type: 'KUIS_SOSIAL', label: 'Pengetahuan Sosial', shortLabel: 'Sosial', gridCol: 7, gridRow: 5 },
+  { id: 10, type: 'KUIS_ISLAM', label: 'Agama Islam', shortLabel: 'Islam', gridCol: 7, gridRow: 5 },
   { id: 11, type: 'BONUS', label: 'Dividen Mini', shortLabel: 'Dividen', gridCol: 7, gridRow: 6 },
 
   // Bottom row (right to left)
   { id: 12, type: 'TENDER', label: 'Tender Kilat', shortLabel: 'Tender', gridCol: 7, gridRow: 7 },
-  { id: 13, type: 'KUIS_KEUANGAN', label: 'Kuis Keuangan', shortLabel: 'Keuangan', gridCol: 6, gridRow: 7 },
+  { id: 13, type: 'KUIS_KARIER', label: 'Dunia Kerja & Healing', shortLabel: 'Kerja GenZ', gridCol: 6, gridRow: 7 },
   { id: 14, type: 'REIMBURSE', label: 'Kartu Klaim', shortLabel: 'Klaim', gridCol: 5, gridRow: 7 },
   { id: 15, type: 'AUDIT', label: 'Audit Mendadak', shortLabel: 'Audit', gridCol: 4, gridRow: 7 },
-  { id: 16, type: 'KUIS_AKUNTANSI', label: 'Kuis Akuntansi', shortLabel: 'Akuntansi', gridCol: 3, gridRow: 7 },
-  { id: 17, type: 'KUIS_UMUM', label: 'Pengetahuan Umum', shortLabel: 'Umum', gridCol: 2, gridRow: 7 },
+  { id: 16, type: 'KUIS_KEU_PAJAK', label: 'Akuntansi, Keu & Pajak', shortLabel: 'Keu & Pajak', gridCol: 3, gridRow: 7 },
+  { id: 17, type: 'KUIS_POP', label: 'Pop Culture & Medsos', shortLabel: 'Pop Medsos', gridCol: 2, gridRow: 7 },
   { id: 18, type: 'KUIS_PROCUREMENT', label: 'Kuis Procurement', shortLabel: 'Procure', gridCol: 1, gridRow: 7 },
 
   // Left column (bottom to top)
   { id: 19, type: 'CHALLENGE', label: 'Misi Kedekatan', shortLabel: 'Kompak', gridCol: 1, gridRow: 6 },
-  { id: 20, type: 'KUIS_SOSIAL', label: 'Pengetahuan Sosial', shortLabel: 'Sosial', gridCol: 1, gridRow: 5 },
+  { id: 20, type: 'KUIS_ISLAM', label: 'Agama Islam', shortLabel: 'Islam', gridCol: 1, gridRow: 5 },
   { id: 21, type: 'TENDER', label: 'Tender Kilat', shortLabel: 'Tender', gridCol: 1, gridRow: 4 },
   { id: 22, type: 'CHALLENGE', label: 'Misi Kedekatan', shortLabel: 'Kompak', gridCol: 1, gridRow: 3 },
   { id: 23, type: 'AUDIT', label: 'Audit Mendadak', shortLabel: 'Audit', gridCol: 1, gridRow: 2 },

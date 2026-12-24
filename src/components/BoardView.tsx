@@ -3,15 +3,17 @@ import {
   Award,
   BookOpen,
   Briefcase,
+  Calculator,
   Coins,
   CreditCard,
   Flag,
   Gavel,
   Globe,
   HeartHandshake,
+  MoonStar,
   Shield,
   Sparkles,
-  TrendingUp,
+  Tv,
   Users,
 } from 'lucide-react';
 import { ASSETS } from '../game/assets';
@@ -30,16 +32,20 @@ function getTileStyle(type: TileType): { bg: string; iconColor: string; border: 
   switch (type) {
     case 'START':
       return { bg: 'bg-[#ECC062]', iconColor: 'text-[#2A1912]', border: 'border-[#B87D16]' };
-    case 'KUIS_AKUNTANSI':
+    case 'KUIS_KEU_PAJAK':
       return { bg: 'bg-[#F7F5EE]', iconColor: 'text-[#2563EB]', border: 'border-[#CBD5E1]' };
-    case 'KUIS_KEUANGAN':
-      return { bg: 'bg-[#F7F5EE]', iconColor: 'text-[#B87D16]', border: 'border-[#DFD2AE]' };
     case 'KUIS_PROCUREMENT':
       return { bg: 'bg-[#F7F5EE]', iconColor: 'text-[#0D9488]', border: 'border-[#BCE0DC]' };
     case 'KUIS_UMUM':
       return { bg: 'bg-[#EEF2FF]', iconColor: 'text-[#4338CA]', border: 'border-[#C7D2FE]' };
-    case 'KUIS_SOSIAL':
+    case 'KUIS_MATEMATIKA':
+      return { bg: 'bg-[#FEF9E7]', iconColor: 'text-[#B87D16]', border: 'border-[#E6D19A]' };
+    case 'KUIS_ISLAM':
+      return { bg: 'bg-[#ECFDF3]', iconColor: 'text-[#15803D]', border: 'border-[#A7DAB5]' };
+    case 'KUIS_POP':
       return { bg: 'bg-[#FDF2F8]', iconColor: 'text-[#BE185D]', border: 'border-[#FBCFE8]' };
+    case 'KUIS_KARIER':
+      return { bg: 'bg-[#FFF7ED]', iconColor: 'text-[#C2410C]', border: 'border-[#FED7AA]' };
     case 'BONUS':
       return { bg: 'bg-[#E6F4EA]', iconColor: 'text-[#15803D]', border: 'border-[#A7DAB5]' };
     case 'TENDER':
@@ -57,15 +63,19 @@ function TileIcon({ type, className }: { type: TileType; className?: string }) {
   switch (type) {
     case 'START':
       return <Flag className={className} />;
-    case 'KUIS_AKUNTANSI':
+    case 'KUIS_KEU_PAJAK':
       return <BookOpen className={className} />;
-    case 'KUIS_KEUANGAN':
-      return <TrendingUp className={className} />;
     case 'KUIS_PROCUREMENT':
       return <Briefcase className={className} />;
     case 'KUIS_UMUM':
       return <Globe className={className} />;
-    case 'KUIS_SOSIAL':
+    case 'KUIS_MATEMATIKA':
+      return <Calculator className={className} />;
+    case 'KUIS_ISLAM':
+      return <MoonStar className={className} />;
+    case 'KUIS_POP':
+      return <Tv className={className} />;
+    case 'KUIS_KARIER':
       return <Users className={className} />;
     case 'BONUS':
       return <Coins className={className} />;

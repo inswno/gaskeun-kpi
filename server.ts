@@ -5,9 +5,11 @@ import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { BOARD_SIZE, BOARD_TILES, BOT_NAMES, PLAYER_COLORS, TEAMS, TOKEN_SHAPES } from './src/game/board.ts';
 import {
+  ALL_QUIZ_CATEGORY_IDS,
   AUDIT_PROMPTS,
   DEFAULT_CHALLENGES,
   DEFAULT_REWARDS,
+  getCategoryMeta,
   QUIZ_BANK,
   REIMBURSE_CARDS,
   shuffle,
@@ -106,8 +108,16 @@ function getActivePlayer(room: RoomInternal): PlayerState | undefined {
   return room.state.players[room.state.activePlayerIndex];
 }
 
-function pickQuestion(room: RoomInternal, category?: QuizCategory): QuizQuestion {
-  const pool = category ? QUIZ_BANK.filter((q) => q.category === category) : QUIZ_BANK;
+function pickQuestion(room: RoomInternal, preferredCategory?: QuizCategory): QuizQuestion {
+  const allowed =
+    room.state.settings.selectedCategories.length > 0
+      ? room.state.settings.selectedCategories
+      : ALL_QUIZ_CATEGORY_IDS;
+  const targetPool =
+    preferredCategory && allowed.includes(preferredCategory)
+      ? QUIZ_BANK.filter((q) => q.category === preferredCategory)
+      : QUIZ_BANK.filter((q) => allowed.includes(q.category));
+  const pool = targetPool.length > 0 ? targetPool : QUIZ_BANK;
   let unused = pool.filter((q) => !room.usedQuestionIds.has(q.id));
   if (unused.length === 0) {
     for (const q of pool) room.usedQuestionIds.delete(q.id);
@@ -168,6 +178,7 @@ function createRoom(hostName: string, playStyle: PlayStyle, mode: GameMode): { r
     mode,
     playStyle,
     totalRounds: 6,
+    selectedCategories: [...ALL_QUIZ_CATEGORY_IDS],
     rewards: [...DEFAULT_REWARDS] as [string, string, string],
     challenges: [...DEFAULT_CHALLENGES],
     quizTimerSec: 18,
@@ -451,23 +462,30 @@ function resolveTileLanding(room: RoomInternal, player: PlayerState, passedStart
   }
 
   if (
-    tile.type === 'KUIS_AKUNTANSI' ||
-    tile.type === 'KUIS_KEUANGAN' ||
+    tile.type === 'KUIS_KEU_PAJAK' ||
     tile.type === 'KUIS_PROCUREMENT' ||
     tile.type === 'KUIS_UMUM' ||
-    tile.type === 'KUIS_SOSIAL'
+    tile.type === 'KUIS_MATEMATIKA' ||
+    tile.type === 'KUIS_ISLAM' ||
+    tile.type === 'KUIS_POP' ||
+    tile.type === 'KUIS_KARIER'
   ) {
     const cat: QuizCategory =
-      tile.type === 'KUIS_AKUNTANSI'
-        ? 'AKUNTANSI'
-        : tile.type === 'KUIS_KEUANGAN'
-        ? 'KEUANGAN'
+      tile.type === 'KUIS_KEU_PAJAK'
+        ? 'KEU_PAJAK'
         : tile.type === 'KUIS_PROCUREMENT'
         ? 'PROCUREMENT'
         : tile.type === 'KUIS_UMUM'
         ? 'UMUM'
-        : 'SOSIAL';
+        : tile.type === 'KUIS_MATEMATIKA'
+        ? 'MATEMATIKA'
+        : tile.type === 'KUIS_ISLAM'
+        ? 'AGAMA_ISLAM'
+        : tile.type === 'KUIS_POP'
+        ? 'POP_CULTURE'
+        : 'KARIER_GENZ';
     const question = pickQuestion(room, cat);
+    const catName = getCategoryMeta(question.category).label;
     const now = Date.now();
     room.state.activeQuiz = {
       question,
@@ -478,7 +496,7 @@ function resolveTileLanding(room: RoomInternal, player: PlayerState, passedStart
       revealed: false,
     };
     room.state.phase = 'TILE_QUIZ';
-    addLog(room, `${player.name} menghadapi ${tile.label}.`, 'neutral');
+    addLog(room, `${player.name} menghadapi kuis ${catName}.`, 'neutral');
     broadcast(room);
     maybeScheduleBotTurn(room);
     schedule(
@@ -658,7 +676,7 @@ function finalizeSingleQuiz(room: RoomInternal): void {
       if (redemptionMult > 1) notes.push('Bonus 2x');
       note = notes.length > 0 ? notes.join(' · ') : 'Mantap!';
       target.redemptionActive = false;
-      addLog(room, `${target.name} benar di kuis ${q.question.category} (+${delta})!`, 'good');
+      addLog(room, `${target.name} benar di kuis ${getCategoryMeta(q.question.category).shortLabel} (+${delta})!`, 'good');
     } else {
       target.streak = 0;
       target.redemptionActive = false;
@@ -667,7 +685,7 @@ function finalizeSingleQuiz(room: RoomInternal): void {
       addScore(target, delta);
       title = 'Belum Tepat';
       note = 'Koreksi -40 poin';
-      addLog(room, `${target.name} kurang tepat di kuis ${q.question.category} (-40).`, 'bad');
+      addLog(room, `${target.name} kurang tepat di kuis ${getCategoryMeta(q.question.category).shortLabel} (-40).`, 'bad');
     }
   } else {
     target.streak = 0;
@@ -685,7 +703,7 @@ function finalizeSingleQuiz(room: RoomInternal): void {
       room.state.resultSummary = {
         title,
         subtitle: `${target.name} — Jawaban benar: ${String.fromCharCode(65 + q.question.correctIndex)}. ${q.question.options[q.question.correctIndex]}`,
-        categoryLabel: `Kuis ${q.question.category}`,
+        categoryLabel: `Kuis ${getCategoryMeta(q.question.category).label}`,
         explanation: q.question.explanation,
         deltas: [{ playerId: target.id, playerName: target.name, delta, note }],
         nextAction: determineNextAfterTile(room),
@@ -760,7 +778,7 @@ function finalizeBlitzQuiz(room: RoomInternal): void {
       room.state.resultSummary = {
         title: `Hasil Kuis Rebutan Ronde ${room.state.round}`,
         subtitle: `Jawaban benar: ${String.fromCharCode(65 + q.question.correctIndex)}. ${q.question.options[q.question.correctIndex]}`,
-        categoryLabel: `Kuis Serentak · ${q.question.category}`,
+        categoryLabel: `Kuis Serentak · ${getCategoryMeta(q.question.category).label}`,
         explanation: q.question.explanation,
         deltas: deltas.sort((a, b) => b.delta - a.delta),
         nextAction: 'NEXT_ROUND',
@@ -1359,6 +1377,16 @@ async function startServer() {
           }
           if (typeof patch.quizTimerSec === 'number' && patch.quizTimerSec >= 10 && patch.quizTimerSec <= 40) {
             room.state.settings.quizTimerSec = patch.quizTimerSec;
+          }
+          if (Array.isArray(patch.selectedCategories)) {
+            const valid = Array.from(
+              new Set(
+                patch.selectedCategories.filter((c): c is QuizCategory =>
+                  ALL_QUIZ_CATEGORY_IDS.includes(c as QuizCategory)
+                )
+              )
+            );
+            if (valid.length >= 1) room.state.settings.selectedCategories = valid;
           }
           if (Array.isArray(patch.rewards) && patch.rewards.length === 3) {
             room.state.settings.rewards = patch.rewards.map((r) => String(r).slice(0, 80)) as [string, string, string];

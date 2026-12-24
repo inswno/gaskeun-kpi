@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Bot, Check, Copy, LogOut, Play, Plus, Trash2, Trophy, Users, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, Bot, Check, Copy, LogOut, Play, Plus, Trash2, Trophy, Users, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { TEAMS } from '../game/board';
-import type { RoomSettings, RoomState } from '../game/types';
+import { ALL_QUIZ_CATEGORY_IDS, CORE_QUIZ_CATEGORY_IDS, getCategoryMeta, QUIZ_CATEGORIES } from '../game/data';
+import type { QuizCategory, RoomSettings, RoomState } from '../game/types';
 import { BrandLogo } from './BrandLogo';
 import { PlayerToken } from './PlayerToken';
+import { QuickGuideModal } from './QuickGuideModal';
 
 interface LobbyViewProps {
   room: RoomState;
@@ -24,16 +26,32 @@ interface LobbyViewProps {
 export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, actions }: LobbyViewProps) {
   const [newName, setNewName] = useState('');
   const [copied, setCopied] = useState(false);
-  const [tab, setTab] = useState<'RULES' | 'REWARDS' | 'CHALLENGES'>('RULES');
+  const [tab, setTab] = useState<'RULES' | 'CATEGORIES' | 'REWARDS' | 'CHALLENGES'>('RULES');
   const [newChallenge, setNewChallenge] = useState('');
+  const [showGuide, setShowGuide] = useState(false);
   const [rewardsDraft, setRewardsDraft] = useState<[string, string, string]>(room.settings.rewards);
 
   const me = room.players.find((p) => p.id === myPlayerId);
   const isHost = Boolean(me?.isHost);
+  const selectedCats: QuizCategory[] =
+    room.settings.selectedCategories?.length > 0
+      ? room.settings.selectedCategories
+      : ALL_QUIZ_CATEGORY_IDS;
 
   useEffect(() => {
     setRewardsDraft(room.settings.rewards);
   }, [room.settings.rewards]);
+
+  const toggleCategory = (catId: QuizCategory) => {
+    if (!isHost) return;
+    const exists = selectedCats.includes(catId);
+    if (exists) {
+      if (selectedCats.length <= 1) return; // keep at least 1 category active
+      actions.updateSettings({ selectedCategories: selectedCats.filter((id) => id !== catId) });
+    } else {
+      actions.updateSettings({ selectedCategories: [...selectedCats, catId] });
+    }
+  };
 
   const copyInvite = async () => {
     const url = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
@@ -96,6 +114,15 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowGuide(true)}
+            aria-label="Panduan singkat"
+            title="Panduan Singkat"
+            className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#0A221B]/80 hover:bg-[#1C5242] border border-[#F7F5EE]/15 text-[#ECC062] flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Panduan</span>
+          </button>
           <button
             onClick={copyInvite}
             className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#1C5242] hover:bg-[#246652] text-[#FCFBF7] border border-[#ECC062]/30 flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
@@ -217,15 +244,23 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
           <div className="flex items-center gap-1 p-1 bg-[#ECE7DA] rounded-xl">
             <button
               onClick={() => setTab('RULES')}
-              className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 py-2 text-[11px] sm:text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'RULES' ? 'bg-[#FCFBF7] text-[#181D1A] shadow-sm' : 'text-[#5B6760] hover:text-[#181D1A]'
               }`}
             >
               Aturan
             </button>
             <button
+              onClick={() => setTab('CATEGORIES')}
+              className={`flex-1 py-2 text-[11px] sm:text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                tab === 'CATEGORIES' ? 'bg-[#FCFBF7] text-[#181D1A] shadow-sm' : 'text-[#5B6760] hover:text-[#181D1A]'
+              }`}
+            >
+              Kategori ({selectedCats.length})
+            </button>
+            <button
               onClick={() => setTab('REWARDS')}
-              className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 py-2 text-[11px] sm:text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'REWARDS' ? 'bg-[#FCFBF7] text-[#181D1A] shadow-sm' : 'text-[#5B6760] hover:text-[#181D1A]'
               }`}
             >
@@ -233,7 +268,7 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
             </button>
             <button
               onClick={() => setTab('CHALLENGES')}
-              className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 py-2 text-[11px] sm:text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'CHALLENGES' ? 'bg-[#FCFBF7] text-[#181D1A] shadow-sm' : 'text-[#5B6760] hover:text-[#181D1A]'
               }`}
             >
@@ -283,11 +318,96 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-[#DCD4C1] text-xs text-[#39443E] leading-relaxed space-y-1.5">
-                <p><strong>Lempar dadu & jelajahi 24 petak:</strong> Kuis Akuntansi, Keuangan, Procurement, Pengetahuan Umum, Sosial (Lokal & Dunia), Lelang Tender, Audit, dan Misi Kedekatan Tim.</p>
-                <p><strong>Kuis Rebutan Serentak</strong> muncul di akhir setiap ronde untuk semua pemain.</p>
-                <p><strong>Pemenang</strong> dapat reward kustom, dan <strong>peserta terbawah</strong> wajib memutar Roda Tantangan Juru Kunci!</p>
+              <div className="p-3 rounded-xl bg-[#FCFBF7] border border-[#DCD4C1] flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#0E2F26]">
+                    Kategori Aktif ({selectedCats.length}/{QUIZ_CATEGORIES.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTab('CATEGORIES')}
+                    className="text-xs font-bold text-[#B87D16] hover:underline cursor-pointer"
+                  >
+                    {isHost ? 'Pilih Kategori →' : 'Lihat →'}
+                  </button>
+                </div>
+                <p className="text-xs text-[#39443E] leading-relaxed">
+                  {selectedCats.map((id) => getCategoryMeta(id).shortLabel).join(' · ')}
+                </p>
               </div>
+
+              <div className="pt-2 border-t border-[#DCD4C1] text-xs text-[#39443E] leading-relaxed space-y-1.5 text-justify">
+                <p><strong>Lempar dadu & jelajahi 24 petak:</strong> Kuis dari kategori pilihan host, Lelang Tender Kilat, Audit Mendadak, Kartu Klaim, dan Misi Kedekatan Tim.</p>
+                <p><strong>Kuis Rebutan Serentak</strong> muncul tiap akhir ronde, plus urutan main otomatis diacak begitu game dimulai biar adil no debat.</p>
+              </div>
+            </div>
+          )}
+
+          {tab === 'CATEGORIES' && (
+            <div className="flex flex-col gap-2.5 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#5B6760]">
+                  Pilih kategori soal (minimal 1)
+                </span>
+                {isHost && (
+                  <div className="flex items-center gap-2 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => actions.updateSettings({ selectedCategories: [...ALL_QUIZ_CATEGORY_IDS] })}
+                      className="text-[#0E2F26] hover:underline cursor-pointer"
+                    >
+                      Semua
+                    </button>
+                    <span className="text-[#DCD4C1]">|</span>
+                    <button
+                      type="button"
+                      onClick={() => actions.updateSettings({ selectedCategories: [...CORE_QUIZ_CATEGORY_IDS] })}
+                      className="text-[#B87D16] hover:underline cursor-pointer"
+                    >
+                      Inti (5)
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="overflow-y-auto max-h-[250px] space-y-2 pr-1">
+                {QUIZ_CATEGORIES.map((cat) => {
+                  const active = selectedCats.includes(cat.id);
+                  const lockedLast = active && selectedCats.length <= 1;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      disabled={!isHost || lockedLast}
+                      onClick={() => toggleCategory(cat.id)}
+                      className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-start gap-2.5 ${
+                        active
+                          ? 'bg-[#0E2F26] text-[#FCFBF7] border-[#0E2F26] shadow-sm'
+                          : 'bg-[#FCFBF7] text-[#39443E] border-[#DCD4C1] hover:border-[#0E2F26]/40'
+                      } ${isHost && !lockedLast ? 'cursor-pointer' : 'cursor-default'} disabled:opacity-90`}
+                    >
+                      <span
+                        className={`mt-0.5 w-4 h-4 rounded-md flex items-center justify-center shrink-0 border ${
+                          active
+                            ? 'bg-[#D99B26] border-[#D99B26] text-[#1A140A]'
+                            : 'border-[#B8C0BA] bg-transparent'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3 stroke-[3]" />}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold leading-snug">{cat.label}</div>
+                        <div className={`text-[11px] leading-snug mt-0.5 ${active ? 'text-[#ECE7DA]/80' : 'text-[#5B6760]'}`}>
+                          {cat.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[#5B6760] mt-auto">
+                Lelang Tender Kilat tetap selalu aktif di papan.
+              </p>
             </div>
           )}
 
@@ -378,6 +498,8 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
           </button>
         </section>
       </div>
+
+      <QuickGuideModal open={showGuide} onClose={() => setShowGuide(false)} />
     </div>
   );
 }
