@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LocalGameEngine } from './localEngine';
-import { PeerRoomGuest, PeerRoomHost } from './peerRoom';
+import { extractRoomCode, PeerRoomGuest, PeerRoomHost } from './peerRoom';
 import type { GameMode, PlayStyle, PowerUpType, RoomSettings, RoomState } from './types';
 
 const STORAGE_KEY_ROOM = 'neraca_race_room';
@@ -23,6 +23,9 @@ function setUrlRoomCode(code: string | null): void {
 
 export function useGameSocket() {
   const wsRef = useRef<WebSocket | null>(null);
+  const wsStatusRef = useRef<'connecting' | 'open' | 'unavailable'>(
+    isKnownStaticHost() ? 'unavailable' : 'connecting'
+  );
   const localEngineRef = useRef<LocalGameEngine | null>(null);
   const peerHostRef = useRef<PeerRoomHost | null>(null);
   const peerGuestRef = useRef<PeerRoomGuest | null>(null);
@@ -57,6 +60,18 @@ export function useGameSocket() {
     }
   }, []);
 
+  // Wait briefly if WS is still negotiating on a Node host so host & guests never split between WS and PeerJS
+  const waitForWsReady = useCallback(async (maxMs = 1800): Promise<boolean> => {
+    const getStatus = () => wsStatusRef.current;
+    if (getStatus() === 'open') return true;
+    if (getStatus() === 'unavailable') return false;
+    const start = Date.now();
+    while (getStatus() === 'connecting' && Date.now() - start < maxMs) {
+      await new Promise((r) => window.setTimeout(r, 80));
+    }
+    return getStatus() === 'open';
+  }, []);
+
   const sendAction = useCallback(
     (type: string, payload: Record<string, unknown> = {}) => {
       if (peerHostRef.current) {
@@ -76,7 +91,12 @@ export function useGameSocket() {
     (code: string, name: string, reconnectPlayerId: string | null) => {
       cleanupLocal();
       cleanupPeer();
-      const cleanCode = code.toUpperCase().trim();
+      const cleanCode = extractRoomCode(code);
+      if (cleanCode.length < 4) {
+        setBusy(false);
+        setError('Masukkan 4 huruf/angka kode room (atau paste link invite).');
+        return;
+      }
       setBusy(true);
       setError(null);
 
@@ -107,7 +127,7 @@ export function useGameSocket() {
           if (peerGuestRef.current === guest) peerGuestRef.current = null;
           setRoomState(null);
           setPlayerId(null);
-          setError('Koneksi ke host room terputus.');
+          setError('Koneksi ke host room terputus. Coba gabung ulang ya.');
         },
       });
     },
@@ -116,11 +136,12 @@ export function useGameSocket() {
 
   const connect = useCallback(() => {
     if (isKnownStaticHost()) {
+      wsStatusRef.current = 'unavailable';
       setStaticFallback(true);
       setWsConnected(false);
       // Auto-reconnect peer guest after refresh if matching ?room=CODE
       if (!manualLeaveRef.current && !reconnectAttempted.current) {
-        const urlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
+        const urlRoom = extractRoomCode(new URLSearchParams(window.location.search).get('room') || '');
         const savedRoom = sessionStorage.getItem(STORAGE_KEY_ROOM);
         const savedPlayer = sessionStorage.getItem(STORAGE_KEY_PLAYER);
         const savedTransport = sessionStorage.getItem(STORAGE_KEY_TRANSPORT);
@@ -137,23 +158,26 @@ export function useGameSocket() {
       return;
     }
 
+    wsStatusRef.current = 'connecting';
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
     let ws: WebSocket;
     try {
       ws = new WebSocket(wsUrl);
     } catch {
+      wsStatusRef.current = 'unavailable';
       setStaticFallback(true);
       return;
     }
     wsRef.current = ws;
 
     ws.onopen = () => {
+      wsStatusRef.current = 'open';
       setWsConnected(true);
       setStaticFallback(false);
       setError(null);
       if (!manualLeaveRef.current) {
-        const urlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
+        const urlRoom = extractRoomCode(new URLSearchParams(window.location.search).get('room') || '');
         const savedRoom = sessionStorage.getItem(STORAGE_KEY_ROOM);
         const savedPlayer = sessionStorage.getItem(STORAGE_KEY_PLAYER);
         const savedTransport = sessionStorage.getItem(STORAGE_KEY_TRANSPORT);
@@ -198,12 +222,12 @@ export function useGameSocket() {
     };
 
     ws.onclose = () => {
+      wsStatusRef.current = 'unavailable';
       setWsConnected(false);
       if (!manualLeaveRef.current) {
         setStaticFallback(true);
         if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = window.setTimeout(() => {
-          // Don't interrupt an active PeerJS room session with WS reconnect attempts
           if (!peerHostRef.current && !peerGuestRef.current && !localEngineRef.current) {
             reconnectAttempted.current = false;
             connect();
@@ -213,6 +237,7 @@ export function useGameSocket() {
     };
 
     ws.onerror = () => {
+      wsStatusRef.current = 'unavailable';
       setWsConnected(false);
       setStaticFallback(true);
     };
@@ -249,11 +274,22 @@ export function useGameSocket() {
     async (name: string, playStyle: PlayStyle, mode: GameMode) => {
       setError(null);
       manualLeaveRef.current = false;
-      if (wsConnected) {
-        sendWs({ type: 'room:create', name, playStyle, mode });
+      if (playStyle === 'LOCAL' && !wsConnected) {
+        startLocalEngine(name, mode);
         return;
       }
+
+      setBusy(true);
+      const useWs = await waitForWsReady();
+      if (useWs) {
+        sendWs({ type: 'room:create', name, playStyle, mode });
+        // Safety clear in case WS packet drops
+        window.setTimeout(() => setBusy(false), 4000);
+        return;
+      }
+
       if (playStyle === 'LOCAL') {
+        setBusy(false);
         startLocalEngine(name, mode);
         return;
       }
@@ -261,7 +297,6 @@ export function useGameSocket() {
       // Static host (GitHub Pages / Pages / offline WS): use PeerJS P2P real-time online room
       cleanupLocal();
       cleanupPeer();
-      setBusy(true);
       const host = new PeerRoomHost();
       peerHostRef.current = host;
       try {
@@ -287,22 +322,30 @@ export function useGameSocket() {
         );
       }
     },
-    [wsConnected, sendWs, startLocalEngine, cleanupLocal, cleanupPeer]
+    [wsConnected, waitForWsReady, sendWs, startLocalEngine, cleanupLocal, cleanupPeer]
   );
 
   const joinRoom = useCallback(
-    (code: string, name: string) => {
-      const cleanCode = code.toUpperCase().trim();
+    async (code: string, name: string) => {
+      const cleanCode = extractRoomCode(code);
+      if (cleanCode.length < 4) {
+        setError('Masukkan 4 huruf/angka kode room (atau paste link invite).');
+        return;
+      }
       setError(null);
       manualLeaveRef.current = false;
-      if (wsConnected) {
+      setBusy(true);
+
+      const useWs = await waitForWsReady();
+      if (useWs) {
         sendWs({ type: 'room:join', code: cleanCode, name });
+        window.setTimeout(() => setBusy(false), 4000);
         return;
       }
       // Static host (GitHub Pages / Pages): join host's PeerJS real-time room
       startPeerGuest(cleanCode, name, null);
     },
-    [wsConnected, sendWs, startPeerGuest]
+    [waitForWsReady, sendWs, startPeerGuest]
   );
 
   const leaveRoom = useCallback(() => {
@@ -366,8 +409,8 @@ export function useGameSocket() {
   };
 
   return {
-    connected: wsConnected || staticFallback,
-    onlineAvailable: wsConnected || staticFallback,
+    connected: wsConnected || staticFallback || !isKnownStaticHost(),
+    onlineAvailable: true,
     busy,
     roomState,
     playerId,

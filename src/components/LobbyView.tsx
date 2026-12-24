@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { BookOpen, Bot, Check, Copy, LogOut, Play, Plus, Trash2, Trophy, Users, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Bot, Check, Copy, LogOut, Play, Plus, QrCode, Share2, Trash2, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { ASSETS } from '../game/assets';
 import { TEAMS } from '../game/board';
 import { ALL_QUIZ_CATEGORY_IDS, CORE_QUIZ_CATEGORY_IDS, getCategoryMeta, QUIZ_CATEGORIES } from '../game/data';
@@ -26,13 +27,19 @@ interface LobbyViewProps {
 export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, actions }: LobbyViewProps) {
   const [newName, setNewName] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [tab, setTab] = useState<'RULES' | 'CATEGORIES' | 'REWARDS' | 'CHALLENGES'>('RULES');
   const [newChallenge, setNewChallenge] = useState('');
   const [showGuide, setShowGuide] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [joinNotice, setJoinNotice] = useState<string | null>(null);
   const [rewardsDraft, setRewardsDraft] = useState<[string, string, string]>(room.settings.rewards);
+  const seenPlayerIdsRef = useRef<Set<string>>(new Set(room.players.map((p) => p.id)));
 
   const me = room.players.find((p) => p.id === myPlayerId);
   const isHost = Boolean(me?.isHost);
+  const isOnline = room.settings.playStyle === 'ONLINE';
+  const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
   const selectedCats: QuizCategory[] =
     room.settings.selectedCategories?.length > 0
       ? room.settings.selectedCategories
@@ -41,6 +48,19 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
   useEffect(() => {
     setRewardsDraft(room.settings.rewards);
   }, [room.settings.rewards]);
+
+  // Show crisp non-blocking arrival banner whenever a new friend joins (no approval friction needed)
+  useEffect(() => {
+    const prev = seenPlayerIdsRef.current;
+    const newlyJoined = room.players.filter((p) => !prev.has(p.id));
+    seenPlayerIdsRef.current = new Set(room.players.map((p) => p.id));
+    if (newlyJoined.length > 0) {
+      const latest = newlyJoined[newlyJoined.length - 1];
+      setJoinNotice(`${latest.name}${latest.isBot ? ' (Bot)' : ''} baru aja gabung ke room!`);
+      const t = window.setTimeout(() => setJoinNotice(null), 3500);
+      return () => window.clearTimeout(t);
+    }
+  }, [room.players]);
 
   const toggleCategory = (catId: QuizCategory) => {
     if (!isHost) return;
@@ -54,15 +74,40 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
   };
 
   const copyInvite = async () => {
-    const url = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(inviteUrl);
     } catch {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      // ignore clipboard errors on restricted origins
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const copyRoomCode = async () => {
+    try {
+      await navigator.clipboard.writeText(room.code);
+    } catch {
+      // ignore clipboard errors
+    }
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1600);
+  };
+
+  const shareInvite = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `Main GASKEUN KPI · Room ${room.code}`,
+          text: `Gas masuk room GASKEUN KPI! Kode: ${room.code}`,
+          url: inviteUrl,
+        });
+        return;
+      } catch {
+        // user cancelled share sheet, fall through safely
+        return;
+      }
+    }
+    await copyInvite();
   };
 
   const handleAddHuman = () => {
@@ -114,6 +159,17 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
         </div>
 
         <div className="flex items-center gap-2">
+          {isOnline && (
+            <button
+              onClick={() => setShowQrModal(true)}
+              aria-label="Tampilkan QR Code"
+              title="Tampilkan QR Code"
+              className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#D99B26] hover:bg-[#ECC062] text-[#1A140A] flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">QR Code</span>
+            </button>
+          )}
           <button
             onClick={() => setShowGuide(true)}
             aria-label="Panduan singkat"
@@ -159,9 +215,65 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
               </h2>
             </div>
             <span className="text-xs text-[#F7F5EE]/65">
-              {room.settings.playStyle === 'LOCAL' ? 'Mode 1 Layar' : 'Online Multi-Perangkat'}
+              {room.settings.playStyle === 'LOCAL' ? 'Mode 1 Layar' : 'Online · Auto Masuk'}
             </span>
           </div>
+
+          {joinNotice && (
+            <div className="px-3.5 py-2 rounded-xl bg-[#15803D]/25 border border-[#6EE7B7]/40 text-xs font-semibold text-[#A7F3D0] animate-modal-enter">
+              {joinNotice}
+            </div>
+          )}
+
+          {isOnline && (
+            <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-xl bg-[#0E2F26]/95 border border-[#D99B26]/35">
+              <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                title="Klik untuk memperbesar QR Code"
+                className="p-2 bg-white rounded-xl shadow-md hover:scale-[1.03] transition-transform cursor-pointer shrink-0"
+              >
+                <QRCodeSVG value={inviteUrl} size={96} level="M" bgColor="#FFFFFF" fgColor="#0E2F26" />
+              </button>
+              <div className="flex-1 min-w-0 text-center sm:text-left space-y-2">
+                <div>
+                  <div className="text-[11px] font-semibold text-[#ECC062]">
+                    Scan QR untuk langsung masuk (tanpa salin)
+                  </div>
+                  <div className="flex items-center justify-center sm:justify-start gap-2 mt-0.5">
+                    <span className="font-mono text-2xl font-extrabold tracking-[0.22em] text-[#FCFBF7] tabular-nums">
+                      {room.code}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={copyRoomCode}
+                      className="text-[11px] font-semibold text-[#ECC062] hover:underline cursor-pointer"
+                    >
+                      {copiedCode ? 'Tersalin!' : 'Salin Kode'}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <button
+                    type="button"
+                    onClick={shareInvite}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#D99B26] hover:bg-[#ECC062] text-[#1A140A] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Bagikan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowQrModal(true)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1C5242] hover:bg-[#246652] text-[#FCFBF7] border border-[#F7F5EE]/15 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-[#ECC062]" />
+                    Perbesar QR
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {room.players.map((p) => (
@@ -500,6 +612,68 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
       </div>
 
       <QuickGuideModal open={showGuide} onClose={() => setShowGuide(false)} />
+
+      {/* Enlarged QR Scan Modal for effortless multi-device joins */}
+      {showQrModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#051410]/85 flex items-center justify-center p-4"
+          onClick={() => setShowQrModal(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-sm bg-[#F7F5EE] text-[#181D1A] rounded-2xl border-2 border-[#D99B26]/60 shadow-2xl p-6 flex flex-col items-center text-center gap-4 animate-modal-enter"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between">
+              <span className="font-display font-extrabold text-lg text-[#0E2F26]">
+                Scan & Langsung Gas!
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                aria-label="Tutup QR Code"
+                className="p-1.5 rounded-lg text-[#5B6760] hover:bg-[#ECE7DA] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 bg-white rounded-2xl border border-[#DCD4C1] shadow-sm">
+              <QRCodeSVG value={inviteUrl} size={220} level="M" bgColor="#FFFFFF" fgColor="#0E2F26" />
+            </div>
+
+            <div>
+              <div className="text-xs text-[#5B6760]">Kode Room</div>
+              <div className="font-mono text-4xl font-extrabold tracking-[0.22em] text-[#0E2F26] tabular-nums">
+                {room.code}
+              </div>
+              <p className="text-xs text-[#5B6760] mt-1">
+                Teman cukup arahin kamera HP ke QR ini — langsung masuk ke room tanpa ribet salin.
+              </p>
+            </div>
+
+            <div className="w-full flex items-center gap-2">
+              <button
+                type="button"
+                onClick={copyInvite}
+                className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-[#0E2F26] hover:bg-[#1C5242] text-[#FCFBF7] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-[#6EE7B7]" /> : <Copy className="w-3.5 h-3.5 text-[#ECC062]" />}
+                {copied ? 'Link Disalin' : 'Salin Link'}
+              </button>
+              <button
+                type="button"
+                onClick={shareInvite}
+                className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-[#D99B26] hover:bg-[#ECC062] text-[#1A140A] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                Bagikan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

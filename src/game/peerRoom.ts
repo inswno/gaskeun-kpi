@@ -9,7 +9,24 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
+
+export function extractRoomCode(input: string): string {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  // Support pasting full invite URLs like https://.../gaskeun-kpi/?room=ABCD
+  try {
+    if (raw.includes('room=')) {
+      const match = raw.match(/[?&]room=([A-Za-z0-9]{4})/i);
+      if (match?.[1]) return match[1].toUpperCase();
+    }
+  } catch {
+    // fallback to plain cleanup
+  }
+  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return cleaned.slice(0, 4);
+}
 
 function makeRoomCode(): string {
   let code = '';
@@ -20,7 +37,7 @@ function makeRoomCode(): string {
 }
 
 function peerIdForCode(code: string): string {
-  return `${PEER_PREFIX}${code.toUpperCase().trim()}`;
+  return `${PEER_PREFIX}${extractRoomCode(code)}`;
 }
 
 function createPeerInstance(id?: string): Peer {
@@ -29,6 +46,21 @@ function createPeerInstance(id?: string): Peer {
     config: { iceServers: ICE_SERVERS },
   };
   return id ? new Peer(id, options) : new Peer(options);
+}
+
+function parsePacket(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
+  if (raw && typeof raw === 'object') {
+    return raw as Record<string, unknown>;
+  }
+  return null;
 }
 
 export interface PeerRoomHostCallbacks {
@@ -40,6 +72,7 @@ export class PeerRoomHost {
   private peer: Peer | null = null;
   private engine: LocalGameEngine | null = null;
   private conns = new Map<DataConnection, string | null>();
+  private heartbeatId: number | null = null;
   private destroyed = false;
 
   public async start(
@@ -72,11 +105,42 @@ export class PeerRoomHost {
         this.engine = engine;
 
         peer.on('connection', (conn) => this.handleIncomingConnection(conn));
+        // Auto-reconnect signaling socket if mobile browser backgrounds tab or network blips
+        peer.on('disconnected', () => {
+          if (this.destroyed) return;
+          window.setTimeout(() => {
+            if (!this.destroyed && peer.disconnected && !peer.destroyed) {
+              try {
+                peer.reconnect();
+              } catch {
+                // will retry on next heartbeat
+              }
+            }
+          }, 1200);
+        });
         peer.on('error', (err) => {
           if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-            callbacks.onError('Koneksi room online terganggu. Coba periksa jaringan internet.');
+            if (!this.destroyed && peer.disconnected && !peer.destroyed) {
+              try {
+                peer.reconnect();
+              } catch {
+                // ignore
+              }
+            }
           }
         });
+
+        // Periodic heartbeat keeps host discoverable for incoming room-code joins
+        this.heartbeatId = window.setInterval(() => {
+          if (this.destroyed || !this.peer) return;
+          if (this.peer.disconnected && !this.peer.destroyed) {
+            try {
+              this.peer.reconnect();
+            } catch {
+              // ignore transient error
+            }
+          }
+        }, 12000);
 
         const initialState = engine.getState();
         callbacks.onState(initialState);
@@ -103,7 +167,7 @@ export class PeerRoomHost {
         settled = true;
         peer.destroy();
         reject(new Error('Waktu membuka room habis. Periksa koneksi internet dan coba lagi.'));
-      }, 10000);
+      }, 12000);
 
       peer.once('open', () => {
         if (settled) return;
@@ -125,23 +189,25 @@ export class PeerRoomHost {
   private handleIncomingConnection(conn: DataConnection): void {
     this.conns.set(conn, null);
 
-    conn.on('data', (raw) => {
+    const handleData = (raw: unknown) => {
       if (!this.engine) return;
-      let msg: Record<string, unknown>;
-      if (typeof raw === 'string') {
-        try {
-          msg = JSON.parse(raw);
-        } catch {
-          return;
-        }
-      } else if (raw && typeof raw === 'object') {
-        msg = raw as Record<string, unknown>;
-      } else {
-        return;
-      }
+      const msg = parsePacket(raw);
+      if (!msg) return;
 
       const type = String(msg.type || '');
       if (type === 'room:join') {
+        // Idempotent reply if guest retried join packet before receiving ack
+        const alreadyJoinedId = this.conns.get(conn);
+        if (alreadyJoinedId) {
+          this.sendTo(conn, {
+            type: 'room:joined',
+            roomCode: this.engine.getCode(),
+            playerId: alreadyJoinedId,
+            state: this.engine.getState(),
+          });
+          return;
+        }
+
         const res = this.engine.joinRemotePlayer(
           String(msg.name || ''),
           msg.playerId ? String(msg.playerId) : undefined
@@ -163,7 +229,9 @@ export class PeerRoomHost {
       const senderId = this.conns.get(conn);
       if (!senderId) return;
       this.applyAction(type, msg, senderId);
-    });
+    };
+
+    conn.on('data', handleData);
 
     const onDisconnect = () => {
       const pid = this.conns.get(conn);
@@ -245,24 +313,39 @@ export class PeerRoomHost {
   }
 
   private sendTo(conn: DataConnection, payload: Record<string, unknown>): void {
-    if (conn.open) {
+    const doSend = () => {
       try {
         conn.send(payload);
       } catch {
         // ignore closed pipe errors
       }
+    };
+    if (conn.open) {
+      doSend();
+    } else {
+      conn.once('open', doSend);
     }
   }
 
   private broadcastState(state: RoomState): void {
     const packet = { type: 'room:state', state };
     for (const conn of this.conns.keys()) {
-      this.sendTo(conn, packet);
+      if (conn.open) {
+        try {
+          conn.send(packet);
+        } catch {
+          // ignore closed pipe errors
+        }
+      }
     }
   }
 
   public destroy(): void {
     this.destroyed = true;
+    if (this.heartbeatId !== null) {
+      window.clearInterval(this.heartbeatId);
+      this.heartbeatId = null;
+    }
     for (const conn of this.conns.keys()) {
       try {
         conn.close();
@@ -288,7 +371,16 @@ export interface PeerRoomGuestCallbacks {
 export class PeerRoomGuest {
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
+  private timers: number[] = [];
   private destroyed = false;
+
+  private clearTimers(): void {
+    for (const id of this.timers) {
+      window.clearTimeout(id);
+      window.clearInterval(id);
+    }
+    this.timers = [];
+  }
 
   public connect(
     roomCode: string,
@@ -296,61 +388,105 @@ export class PeerRoomGuest {
     reconnectPlayerId: string | null,
     callbacks: PeerRoomGuestCallbacks
   ): void {
-    const cleanCode = roomCode.toUpperCase().trim();
+    const cleanCode = extractRoomCode(roomCode);
+    if (cleanCode.length < 4) {
+      callbacks.onError('Kode room harus 4 huruf/angka ya.');
+      return;
+    }
+
     const peer = createPeerInstance();
     this.peer = peer;
 
     let joined = false;
     let failed = false;
+    let attempt = 0;
 
     const fail = (msg: string) => {
       if (failed || this.destroyed) return;
       failed = true;
-      window.clearTimeout(timer);
+      this.clearTimers();
       callbacks.onError(msg);
       this.destroy();
     };
 
-    const timer = window.setTimeout(() => {
+    const overallTimer = window.setTimeout(() => {
       if (!joined) {
-        fail(`Room "${cleanCode}" tidak merespons. Pastikan kode benar dan host masih membuka halaman game.`);
+        fail(
+          `Room "${cleanCode}" belum merespons. Pastikan kode sesuai & host masih standby di lobi (atau scan QR langsung biar anti salah).`
+        );
       }
-    }, 11000);
+    }, 18000);
+    this.timers.push(overallTimer);
 
-    peer.once('open', () => {
-      if (this.destroyed || failed) return;
-      const conn = peer.connect(peerIdForCode(cleanCode), { reliable: true });
+    const openConnection = () => {
+      if (this.destroyed || failed || joined) return;
+      attempt += 1;
+
+      if (this.conn) {
+        try {
+          this.conn.close();
+        } catch {
+          // ignore
+        }
+        this.conn = null;
+      }
+
+      const conn = peer.connect(peerIdForCode(cleanCode), {
+        reliable: true,
+        serialization: 'json',
+      });
       this.conn = conn;
+
+      let joinRetryId: number | null = null;
+      const sendJoin = () => {
+        if (this.destroyed || joined || !conn.open) return;
+        try {
+          conn.send({
+            type: 'room:join',
+            code: cleanCode,
+            name,
+            playerId: reconnectPlayerId || undefined,
+          });
+        } catch {
+          // ignore transient error
+        }
+      };
+
+      // If first connection attempt stalls before opening, retry once automatically
+      const stallTimer = window.setTimeout(() => {
+        if (!this.destroyed && !failed && !joined && !conn.open && attempt < 2) {
+          openConnection();
+        }
+      }, 6500);
+      this.timers.push(stallTimer);
 
       conn.once('open', () => {
         if (this.destroyed || failed) return;
-        conn.send({
-          type: 'room:join',
-          code: cleanCode,
-          name,
-          playerId: reconnectPlayerId || undefined,
-        });
+        window.clearTimeout(stallTimer);
+        sendJoin();
+        // Retry join packet up to 4 times in case host's data handler wasn't ready yet
+        let retries = 0;
+        joinRetryId = window.setInterval(() => {
+          if (joined || failed || this.destroyed || !conn.open || retries >= 4) {
+            if (joinRetryId !== null) window.clearInterval(joinRetryId);
+            return;
+          }
+          retries += 1;
+          sendJoin();
+        }, 1200);
+        this.timers.push(joinRetryId);
       });
 
       conn.on('data', (raw) => {
         if (this.destroyed) return;
-        let data: Record<string, unknown>;
-        if (typeof raw === 'string') {
-          try {
-            data = JSON.parse(raw);
-          } catch {
-            return;
-          }
-        } else if (raw && typeof raw === 'object') {
-          data = raw as Record<string, unknown>;
-        } else {
-          return;
-        }
+        const data = parsePacket(raw);
+        if (!data) return;
 
         const type = String(data.type || '');
         if (type === 'room:joined') {
+          if (joined) return;
           joined = true;
-          window.clearTimeout(timer);
+          this.clearTimers();
           callbacks.onJoined({
             roomCode: String(data.roomCode || cleanCode),
             playerId: String(data.playerId),
@@ -364,22 +500,37 @@ export class PeerRoomGuest {
       });
 
       conn.on('close', () => {
-        window.clearTimeout(timer);
+        if (joinRetryId !== null) window.clearInterval(joinRetryId);
         if (!this.destroyed && joined) {
+          this.clearTimers();
           callbacks.onClose();
-        } else if (!failed) {
-          fail(`Koneksi ke room "${cleanCode}" terputus.`);
+        } else if (!failed && !joined && attempt >= 2) {
+          fail(`Koneksi ke room "${cleanCode}" terputus. Coba scan QR atau klik Gabung lagi.`);
         }
       });
 
       conn.on('error', () => {
-        fail(`Tidak dapat terhubung ke room "${cleanCode}".`);
+        if (attempt < 2 && !joined && !failed && !this.destroyed) {
+          openConnection();
+        } else if (!joined) {
+          fail(`Tidak dapat terhubung ke room "${cleanCode}".`);
+        }
       });
+    };
+
+    peer.once('open', () => {
+      if (this.destroyed || failed) return;
+      openConnection();
     });
 
     peer.on('error', (err) => {
       if (err.type === 'peer-unavailable') {
-        fail(`Kode room "${cleanCode}" tidak ditemukan atau host sudah keluar.`);
+        if (attempt < 2 && !joined && !failed && !this.destroyed) {
+          const retryT = window.setTimeout(openConnection, 1500);
+          this.timers.push(retryT);
+        } else {
+          fail(`Kode room "${cleanCode}" tidak ditemukan atau host sudah keluar.`);
+        }
       } else if (!joined) {
         fail('Gagal terhubung ke jaringan room online. Periksa koneksi internet.');
       }
@@ -398,6 +549,7 @@ export class PeerRoomGuest {
 
   public destroy(): void {
     this.destroyed = true;
+    this.clearTimers();
     try {
       this.conn?.close();
     } catch {
