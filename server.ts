@@ -1375,9 +1375,12 @@ async function startServer() {
           if (room.state.players.length < 2) {
             room.state.players.push(createPlayer(BOT_NAMES[0], room.state.players.length, { isBot: true }));
           }
+          room.state.players = shuffle(room.state.players);
           room.state.phase = 'TURN_WAIT';
           room.state.round = 1;
           room.state.activePlayerIndex = 0;
+          const orderText = room.state.players.map((p) => p.name).join(' → ');
+          addLog(room, `Urutan main diacak: ${orderText}.`, 'good');
           addLog(room, 'Game dimulai! Work smart, slay KPI, jangan lupa ngopi.', 'good');
           broadcast(room);
           maybeScheduleBotTurn(room);

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LocalGameEngine } from './localEngine';
+import { PeerRoomGuest, PeerRoomHost } from './peerRoom';
 import type { GameMode, PlayStyle, PowerUpType, RoomSettings, RoomState } from './types';
 
 const STORAGE_KEY_ROOM = 'neraca_race_room';
 const STORAGE_KEY_PLAYER = 'neraca_race_player';
+const STORAGE_KEY_TRANSPORT = 'gaskeun_kpi_transport';
+const SAVED_NAME_KEY = 'gaskeun_kpi_name';
 
 function isKnownStaticHost(): boolean {
   if (typeof window === 'undefined') return false;
@@ -11,31 +14,125 @@ function isKnownStaticHost(): boolean {
   return host.endsWith('.github.io') || host.endsWith('.pages.dev') || window.location.protocol === 'file:';
 }
 
+function setUrlRoomCode(code: string | null): void {
+  const url = new URL(window.location.href);
+  if (code) url.searchParams.set('room', code);
+  else url.searchParams.delete('room');
+  window.history.replaceState({}, '', url.toString());
+}
+
 export function useGameSocket() {
   const wsRef = useRef<WebSocket | null>(null);
   const localEngineRef = useRef<LocalGameEngine | null>(null);
+  const peerHostRef = useRef<PeerRoomHost | null>(null);
+  const peerGuestRef = useRef<PeerRoomGuest | null>(null);
+
   const [wsConnected, setWsConnected] = useState(false);
   const [staticFallback, setStaticFallback] = useState(isKnownStaticHost);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const reconnectAttempted = useRef(false);
   const manualLeaveRef = useRef(false);
   const reconnectTimerRef = useRef<number | null>(null);
 
-  const send = useCallback((payload: Record<string, unknown>) => {
+  const cleanupPeer = useCallback(() => {
+    peerHostRef.current?.destroy();
+    peerHostRef.current = null;
+    peerGuestRef.current?.destroy();
+    peerGuestRef.current = null;
+  }, []);
+
+  const cleanupLocal = useCallback(() => {
+    localEngineRef.current?.destroy();
+    localEngineRef.current = null;
+  }, []);
+
+  const sendWs = useCallback((payload: Record<string, unknown>) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
     }
   }, []);
 
+  const sendAction = useCallback(
+    (type: string, payload: Record<string, unknown> = {}) => {
+      if (peerHostRef.current) {
+        peerHostRef.current.runHostAction(type, payload);
+        return;
+      }
+      if (peerGuestRef.current) {
+        peerGuestRef.current.send({ type, ...payload });
+        return;
+      }
+      sendWs({ type, ...payload });
+    },
+    [sendWs]
+  );
+
+  const startPeerGuest = useCallback(
+    (code: string, name: string, reconnectPlayerId: string | null) => {
+      cleanupLocal();
+      cleanupPeer();
+      const cleanCode = code.toUpperCase().trim();
+      setBusy(true);
+      setError(null);
+
+      const guest = new PeerRoomGuest();
+      peerGuestRef.current = guest;
+
+      guest.connect(cleanCode, name, reconnectPlayerId, {
+        onJoined: ({ roomCode, playerId: joinedId, state }) => {
+          setBusy(false);
+          setPlayerId(joinedId);
+          setRoomState(state);
+          setError(null);
+          sessionStorage.setItem(STORAGE_KEY_ROOM, roomCode);
+          sessionStorage.setItem(STORAGE_KEY_PLAYER, joinedId);
+          sessionStorage.setItem(STORAGE_KEY_TRANSPORT, 'peer-guest');
+          setUrlRoomCode(roomCode);
+        },
+        onState: (nextState) => {
+          setRoomState(nextState);
+        },
+        onError: (msg) => {
+          setBusy(false);
+          if (peerGuestRef.current === guest) peerGuestRef.current = null;
+          setError(msg);
+        },
+        onClose: () => {
+          setBusy(false);
+          if (peerGuestRef.current === guest) peerGuestRef.current = null;
+          setRoomState(null);
+          setPlayerId(null);
+          setError('Koneksi ke host room terputus.');
+        },
+      });
+    },
+    [cleanupLocal, cleanupPeer]
+  );
+
   const connect = useCallback(() => {
     if (isKnownStaticHost()) {
       setStaticFallback(true);
       setWsConnected(false);
+      // Auto-reconnect peer guest after refresh if matching ?room=CODE
+      if (!manualLeaveRef.current && !reconnectAttempted.current) {
+        const urlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
+        const savedRoom = sessionStorage.getItem(STORAGE_KEY_ROOM);
+        const savedPlayer = sessionStorage.getItem(STORAGE_KEY_PLAYER);
+        const savedTransport = sessionStorage.getItem(STORAGE_KEY_TRANSPORT);
+        if (savedTransport === 'peer-guest' && savedRoom && savedPlayer && (!urlRoom || urlRoom === savedRoom)) {
+          reconnectAttempted.current = true;
+          const savedName = localStorage.getItem(SAVED_NAME_KEY) || 'Pemain';
+          startPeerGuest(savedRoom, savedName, savedPlayer);
+        }
+      }
       return;
     }
+
     if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -59,7 +156,15 @@ export function useGameSocket() {
         const urlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
         const savedRoom = sessionStorage.getItem(STORAGE_KEY_ROOM);
         const savedPlayer = sessionStorage.getItem(STORAGE_KEY_PLAYER);
-        if (savedRoom && savedPlayer && (!urlRoom || urlRoom === savedRoom) && !reconnectAttempted.current) {
+        const savedTransport = sessionStorage.getItem(STORAGE_KEY_TRANSPORT);
+        if (
+          savedTransport !== 'peer-guest' &&
+          savedTransport !== 'peer-host' &&
+          savedRoom &&
+          savedPlayer &&
+          (!urlRoom || urlRoom === savedRoom) &&
+          !reconnectAttempted.current
+        ) {
           reconnectAttempted.current = true;
           ws.send(JSON.stringify({ type: 'room:join', code: savedRoom, playerId: savedPlayer }));
         }
@@ -70,19 +175,20 @@ export function useGameSocket() {
       try {
         const data = JSON.parse(String(evt.data));
         if (data.type === 'room:joined') {
-          localEngineRef.current?.destroy();
-          localEngineRef.current = null;
+          cleanupLocal();
+          cleanupPeer();
+          setBusy(false);
           setPlayerId(data.playerId);
           setRoomState(data.state);
           setError(null);
           sessionStorage.setItem(STORAGE_KEY_ROOM, data.roomCode);
           sessionStorage.setItem(STORAGE_KEY_PLAYER, data.playerId);
-          const url = new URL(window.location.href);
-          url.searchParams.set('room', data.roomCode);
-          window.history.replaceState({}, '', url.toString());
+          sessionStorage.setItem(STORAGE_KEY_TRANSPORT, 'ws');
+          setUrlRoomCode(data.roomCode);
         } else if (data.type === 'room:state') {
           setRoomState(data.state);
         } else if (data.type === 'room:error') {
+          setBusy(false);
           setError(data.message || 'Terjadi kesalahan koneksi.');
           reconnectAttempted.current = true;
         }
@@ -94,12 +200,14 @@ export function useGameSocket() {
     ws.onclose = () => {
       setWsConnected(false);
       if (!manualLeaveRef.current) {
-        // Enable local fallback cleanly so users on static hosts can still play immediately
         setStaticFallback(true);
         if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = window.setTimeout(() => {
-          reconnectAttempted.current = false;
-          connect();
+          // Don't interrupt an active PeerJS room session with WS reconnect attempts
+          if (!peerHostRef.current && !peerGuestRef.current && !localEngineRef.current) {
+            reconnectAttempted.current = false;
+            connect();
+          }
         }, 3500);
       }
     };
@@ -108,7 +216,7 @@ export function useGameSocket() {
       setWsConnected(false);
       setStaticFallback(true);
     };
-  }, []);
+  }, [cleanupLocal, cleanupPeer, startPeerGuest]);
 
   useEffect(() => {
     manualLeaveRef.current = false;
@@ -117,68 +225,104 @@ export function useGameSocket() {
       manualLeaveRef.current = true;
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       wsRef.current?.close();
-      localEngineRef.current?.destroy();
+      cleanupLocal();
+      cleanupPeer();
     };
-  }, [connect]);
+  }, [connect, cleanupLocal, cleanupPeer]);
 
-  const startLocalEngine = useCallback((name: string, mode: GameMode) => {
-    localEngineRef.current?.destroy();
-    const engine = new LocalGameEngine(name, mode, (nextState) => {
-      setRoomState(nextState);
-    });
-    localEngineRef.current = engine;
-    setPlayerId(engine.getHostId());
-    setRoomState(engine.getState());
-    setError(null);
-  }, []);
+  const startLocalEngine = useCallback(
+    (name: string, mode: GameMode) => {
+      cleanupPeer();
+      cleanupLocal();
+      const engine = new LocalGameEngine(name, mode, (nextState) => {
+        setRoomState(nextState);
+      });
+      localEngineRef.current = engine;
+      setPlayerId(engine.getHostId());
+      setRoomState(engine.getState());
+      setError(null);
+    },
+    [cleanupLocal, cleanupPeer]
+  );
 
   const createRoom = useCallback(
-    (name: string, playStyle: PlayStyle, mode: GameMode) => {
+    async (name: string, playStyle: PlayStyle, mode: GameMode) => {
       setError(null);
       manualLeaveRef.current = false;
       if (wsConnected) {
-        send({ type: 'room:create', name, playStyle, mode });
+        sendWs({ type: 'room:create', name, playStyle, mode });
         return;
       }
       if (playStyle === 'LOCAL') {
         startLocalEngine(name, mode);
-      } else {
-        setError('Mode Online lintas HP butuh server aktif. Di GitHub Pages, klik "Main Bareng (1 Layar + Bot)" untuk langsung main!');
+        return;
+      }
+
+      // Static host (GitHub Pages / Pages / offline WS): use PeerJS P2P real-time online room
+      cleanupLocal();
+      cleanupPeer();
+      setBusy(true);
+      const host = new PeerRoomHost();
+      peerHostRef.current = host;
+      try {
+        const { roomCode, playerId: hostPlayerId } = await host.start(name, mode, {
+          onState: (nextState) => setRoomState(nextState),
+          onError: (msg) => setError(msg),
+        });
+        setBusy(false);
+        setPlayerId(hostPlayerId);
+        setError(null);
+        sessionStorage.setItem(STORAGE_KEY_ROOM, roomCode);
+        sessionStorage.setItem(STORAGE_KEY_PLAYER, hostPlayerId);
+        sessionStorage.setItem(STORAGE_KEY_TRANSPORT, 'peer-host');
+        setUrlRoomCode(roomCode);
+      } catch (err) {
+        setBusy(false);
+        if (peerHostRef.current === host) peerHostRef.current = null;
+        host.destroy();
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal membuat room online. Pastikan koneksi internet aktif dan coba lagi.'
+        );
       }
     },
-    [wsConnected, send, startLocalEngine]
+    [wsConnected, sendWs, startLocalEngine, cleanupLocal, cleanupPeer]
   );
 
   const joinRoom = useCallback(
     (code: string, name: string) => {
+      const cleanCode = code.toUpperCase().trim();
       setError(null);
       manualLeaveRef.current = false;
       if (wsConnected) {
-        send({ type: 'room:join', code: code.toUpperCase().trim(), name });
+        sendWs({ type: 'room:join', code: cleanCode, name });
         return;
       }
-      setError('Server multiplayer online tidak tersedia di halaman statis ini. Gunakan "Main Bareng (1 Layar + Bot)"!');
+      // Static host (GitHub Pages / Pages): join host's PeerJS real-time room
+      startPeerGuest(cleanCode, name, null);
     },
-    [wsConnected, send]
+    [wsConnected, sendWs, startPeerGuest]
   );
 
   const leaveRoom = useCallback(() => {
-    if (localEngineRef.current) {
-      localEngineRef.current.destroy();
-      localEngineRef.current = null;
-      setRoomState(null);
-      setPlayerId(null);
-      setError(null);
-      return;
-    }
-    sessionStorage.removeItem(STORAGE_KEY_ROOM);
-    sessionStorage.removeItem(STORAGE_KEY_PLAYER);
+    const hadLocal = Boolean(localEngineRef.current);
+    const hadPeer = Boolean(peerHostRef.current || peerGuestRef.current);
+    cleanupLocal();
+    cleanupPeer();
+    setBusy(false);
     setRoomState(null);
     setPlayerId(null);
     setError(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete('room');
-    window.history.replaceState({}, '', url.toString());
+    sessionStorage.removeItem(STORAGE_KEY_ROOM);
+    sessionStorage.removeItem(STORAGE_KEY_PLAYER);
+    sessionStorage.removeItem(STORAGE_KEY_TRANSPORT);
+    setUrlRoomCode(null);
+
+    if (hadLocal || (hadPeer && isKnownStaticHost())) {
+      return;
+    }
+
     manualLeaveRef.current = true;
     wsRef.current?.close();
     window.setTimeout(() => {
@@ -186,44 +330,45 @@ export function useGameSocket() {
       reconnectAttempted.current = true;
       connect();
     }, 100);
-  }, [connect]);
+  }, [cleanupLocal, cleanupPeer, connect]);
 
   const le = () => localEngineRef.current;
 
   const actions = {
     addPlayer: (name: string, isBot: boolean) =>
-      le() ? le()!.addPlayer(name, isBot) : send({ type: 'lobby:addPlayer', name, isBot }),
+      le() ? le()!.addPlayer(name, isBot) : sendAction('lobby:addPlayer', { name, isBot }),
     removePlayer: (targetPlayerId: string) =>
-      le() ? le()!.removePlayer(targetPlayerId) : send({ type: 'lobby:removePlayer', playerId: targetPlayerId }),
+      le() ? le()!.removePlayer(targetPlayerId) : sendAction('lobby:removePlayer', { playerId: targetPlayerId }),
     setTeam: (targetPlayerId: string, teamId: string) =>
-      le() ? le()!.setTeam(targetPlayerId, teamId) : send({ type: 'lobby:setTeam', playerId: targetPlayerId, teamId }),
+      le() ? le()!.setTeam(targetPlayerId, teamId) : sendAction('lobby:setTeam', { playerId: targetPlayerId, teamId }),
     updateSettings: (settings: Partial<RoomSettings>) =>
-      le() ? le()!.updateSettings(settings) : send({ type: 'lobby:updateSettings', settings }),
-    startGame: () => (le() ? le()!.startGame() : send({ type: 'game:start' })),
-    rollDice: () => (le() ? le()!.rollDice() : send({ type: 'game:roll' })),
+      le() ? le()!.updateSettings(settings) : sendAction('lobby:updateSettings', { settings }),
+    startGame: () => (le() ? le()!.startGame() : sendAction('game:start')),
+    rollDice: () => (le() ? le()!.rollDice() : sendAction('game:roll')),
     usePowerUp: (powerUp: PowerUpType) =>
-      le() ? le()!.usePowerUp(powerUp) : send({ type: 'game:powerUp', powerUp }),
+      le() ? le()!.usePowerUp(powerUp) : sendAction('game:powerUp', { powerUp }),
     answerQuiz: (choiceIndex: number, actorId?: string) =>
-      le() ? le()!.answerQuiz(choiceIndex, actorId) : send({ type: 'quiz:answer', choiceIndex, actorId }),
-    forceRevealQuiz: () => (le() ? undefined : send({ type: 'quiz:forceReveal' })),
+      le() ? le()!.answerQuiz(choiceIndex, actorId) : sendAction('quiz:answer', { choiceIndex, actorId }),
+    forceRevealQuiz: () => (le() || peerHostRef.current || peerGuestRef.current ? undefined : sendWs({ type: 'quiz:forceReveal' })),
     pickTender: (vendorId: string, actorId?: string) =>
-      le() ? le()!.pickTender(vendorId, actorId) : send({ type: 'tender:pick', vendorId, actorId }),
+      le() ? le()!.pickTender(vendorId, actorId) : sendAction('tender:pick', { vendorId, actorId }),
     answerAudit: (choiceIndex: number) =>
-      le() ? le()!.answerAudit(choiceIndex) : send({ type: 'audit:answer', choiceIndex }),
+      le() ? le()!.answerAudit(choiceIndex) : sendAction('audit:answer', { choiceIndex }),
     pickReimburse: (cardId: string) =>
-      le() ? le()!.pickReimburse(cardId) : send({ type: 'reimburse:pick', cardId }),
+      le() ? le()!.pickReimburse(cardId) : sendAction('reimburse:pick', { cardId }),
     resolveChallenge: (done: boolean) =>
-      le() ? le()!.resolveChallenge(done) : send({ type: 'challenge:resolve', done }),
-    continueGame: () => (le() ? le()!.continueGame() : send({ type: 'game:continue' })),
-    openWheel: () => (le() ? le()!.openWheel() : send({ type: 'wheel:open' })),
-    spinWheel: () => (le() ? le()!.spinWheel() : send({ type: 'wheel:spin' })),
-    completeWheel: () => (le() ? le()!.completeWheel() : send({ type: 'wheel:complete' })),
-    resetRoom: () => (le() ? le()!.resetRoom() : send({ type: 'game:reset' })),
+      le() ? le()!.resolveChallenge(done) : sendAction('challenge:resolve', { done }),
+    continueGame: () => (le() ? le()!.continueGame() : sendAction('game:continue')),
+    openWheel: () => (le() ? le()!.openWheel() : sendAction('wheel:open')),
+    spinWheel: () => (le() ? le()!.spinWheel() : sendAction('wheel:spin')),
+    completeWheel: () => (le() ? le()!.completeWheel() : sendAction('wheel:complete')),
+    resetRoom: () => (le() ? le()!.resetRoom() : sendAction('game:reset')),
   };
 
   return {
     connected: wsConnected || staticFallback,
-    onlineAvailable: wsConnected,
+    onlineAvailable: wsConnected || staticFallback,
+    busy,
     roomState,
     playerId,
     error,

@@ -11,6 +11,7 @@ import {
 import type {
   GameMode,
   PlayerState,
+  PlayStyle,
   PowerUpType,
   QuizCategory,
   QuizQuestion,
@@ -86,26 +87,36 @@ export class LocalGameEngine {
   private botToken = 0;
   private onChange: (state: RoomState) => void;
 
-  constructor(hostName: string, mode: GameMode, onChange: (state: RoomState) => void) {
+  constructor(
+    hostName: string,
+    mode: GameMode,
+    onChange: (state: RoomState) => void,
+    options?: { playStyle?: PlayStyle; code?: string }
+  ) {
     this.onChange = onChange;
+    const playStyle: PlayStyle = options?.playStyle === 'ONLINE' ? 'ONLINE' : 'LOCAL';
+    const roomCode = (options?.code || makeRoomCode()).toUpperCase().slice(0, 4);
     const host = createPlayer(hostName || 'Kapten Tim', 0, { isHost: true, teamId: TEAMS[0].id });
     this.hostId = host.id;
-    const players: PlayerState[] = [
-      host,
-      createPlayer('Teman 2', 1, { teamId: TEAMS[1].id }),
-      createPlayer(BOT_NAMES[0], 2, { isBot: true, teamId: TEAMS[2].id }),
-      createPlayer(BOT_NAMES[1], 3, { isBot: true, teamId: TEAMS[3].id }),
-    ];
+    const players: PlayerState[] =
+      playStyle === 'LOCAL'
+        ? [
+            host,
+            createPlayer('Teman 2', 1, { teamId: TEAMS[1].id }),
+            createPlayer(BOT_NAMES[0], 2, { isBot: true, teamId: TEAMS[2].id }),
+            createPlayer(BOT_NAMES[1], 3, { isBot: true, teamId: TEAMS[3].id }),
+          ]
+        : [host];
 
     this.state = {
-      code: makeRoomCode(),
+      code: roomCode,
       createdAt: Date.now(),
       phase: 'LOBBY',
       round: 1,
       activePlayerIndex: 0,
       settings: {
         mode,
-        playStyle: 'LOCAL',
+        playStyle,
         totalRounds: 6,
         rewards: [...DEFAULT_REWARDS] as [string, string, string],
         challenges: [...DEFAULT_CHALLENGES],
@@ -124,7 +135,10 @@ export class LocalGameEngine {
       eventLog: [
         {
           id: makeId('log'),
-          text: `${host.name} membuka meja GASKEUN KPI (Mode Lokal 1 Layar).`,
+          text:
+            playStyle === 'ONLINE'
+              ? `${host.name} membuka room online GASKEUN KPI (Kode: ${roomCode}). Bagikan link atau kode ke teman!`
+              : `${host.name} membuka meja GASKEUN KPI (Mode Lokal 1 Layar).`,
           tone: 'good',
           timestamp: Date.now(),
         },
@@ -133,12 +147,59 @@ export class LocalGameEngine {
     };
   }
 
+  public getCode(): string {
+    return this.state.code;
+  }
+
   public getHostId(): string {
     return this.hostId;
   }
 
   public getState(): RoomState {
     return structuredClone(this.state);
+  }
+
+  public joinRemotePlayer(name: string, reconnectId?: string): { playerId: string } | { error: string } {
+    if (reconnectId) {
+      const existing = this.state.players.find((p) => p.id === reconnectId);
+      if (existing) {
+        existing.connected = true;
+        this.emit();
+        return { playerId: existing.id };
+      }
+    }
+    if (this.state.players.length >= 8) {
+      return { error: 'Room sudah penuh (maksimal 8 pemain).' };
+    }
+    const cleanName = String(name || '').trim().slice(0, 18) || `Pemain ${this.state.players.length + 1}`;
+    const newPlayer = createPlayer(cleanName, this.state.players.length, {
+      teamId: TEAMS[this.state.players.length % TEAMS.length].id,
+    });
+    this.state.players.push(newPlayer);
+    this.log(`${newPlayer.name} bergabung ke meja!`, 'good');
+    this.emit();
+    return { playerId: newPlayer.id };
+  }
+
+  public setPlayerConnected(playerId: string, connected: boolean): void {
+    const p = this.state.players.find((x) => x.id === playerId);
+    if (p && !p.isBot && p.connected !== connected) {
+      p.connected = connected;
+      this.emit();
+    }
+  }
+
+  private canActAs(actorId: string | undefined, targetId: string | undefined): boolean {
+    if (this.state.settings.playStyle === 'LOCAL') return true;
+    if (!actorId || !targetId) return false;
+    if (actorId === targetId) return true;
+    const target = this.state.players.find((p) => p.id === targetId);
+    return actorId === this.hostId && Boolean(target?.isBot);
+  }
+
+  private isHostActor(actorId?: string): boolean {
+    if (this.state.settings.playStyle === 'LOCAL') return true;
+    return !actorId || actorId === this.hostId;
   }
 
   public destroy(): void {
@@ -236,7 +297,8 @@ export class LocalGameEngine {
     }
   }
 
-  public addPlayer(name: string, isBot: boolean): void {
+  public addPlayer(name: string, isBot: boolean, actorId?: string): void {
+    if (!this.isHostActor(actorId)) return;
     if (this.state.phase !== 'LOBBY' || this.state.players.length >= 8) return;
     const defaultBot = BOT_NAMES.find((b) => !this.state.players.some((p) => p.name === b)) || `Bot ${this.state.players.length + 1}`;
     const p = createPlayer(name.trim() || (isBot ? defaultBot : `Pemain ${this.state.players.length + 1}`), this.state.players.length, {
@@ -248,7 +310,8 @@ export class LocalGameEngine {
     this.emit();
   }
 
-  public removePlayer(id: string): void {
+  public removePlayer(id: string, actorId?: string): void {
+    if (!this.isHostActor(actorId)) return;
     if (this.state.phase !== 'LOBBY') return;
     const idx = this.state.players.findIndex((p) => p.id === id && !p.isHost);
     if (idx !== -1) {
@@ -258,7 +321,8 @@ export class LocalGameEngine {
     }
   }
 
-  public setTeam(playerId: string, teamId: string): void {
+  public setTeam(playerId: string, teamId: string, actorId?: string): void {
+    if (this.state.settings.playStyle === 'ONLINE' && actorId && actorId !== this.hostId && actorId !== playerId) return;
     const p = this.state.players.find((x) => x.id === playerId);
     if (p && TEAMS.some((t) => t.id === teamId)) {
       p.teamId = teamId;
@@ -266,11 +330,15 @@ export class LocalGameEngine {
     }
   }
 
-  public updateSettings(patch: Partial<RoomSettings>): void {
+  public updateSettings(patch: Partial<RoomSettings>, actorId?: string): void {
+    if (!this.isHostActor(actorId)) return;
     if (this.state.phase !== 'LOBBY') return;
     if (patch.mode === 'INDIVIDUAL' || patch.mode === 'TEAM') this.state.settings.mode = patch.mode;
     if (typeof patch.totalRounds === 'number' && [4, 6, 10, 14].includes(patch.totalRounds)) {
       this.state.settings.totalRounds = patch.totalRounds;
+    }
+    if (typeof patch.quizTimerSec === 'number' && patch.quizTimerSec >= 10 && patch.quizTimerSec <= 40) {
+      this.state.settings.quizTimerSec = patch.quizTimerSec;
     }
     if (Array.isArray(patch.rewards) && patch.rewards.length === 3) {
       this.state.settings.rewards = patch.rewards.map((r) => String(r).slice(0, 80)) as [string, string, string];
@@ -281,22 +349,27 @@ export class LocalGameEngine {
     this.emit();
   }
 
-  public startGame(): void {
+  public startGame(actorId?: string): void {
+    if (!this.isHostActor(actorId)) return;
     if (this.state.phase !== 'LOBBY') return;
     if (this.state.players.length < 2) {
       this.state.players.push(createPlayer(BOT_NAMES[0], this.state.players.length, { isBot: true }));
     }
+    this.state.players = shuffle(this.state.players);
     this.state.phase = 'TURN_WAIT';
     this.state.round = 1;
     this.state.activePlayerIndex = 0;
+    const orderText = this.state.players.map((p) => p.name).join(' → ');
+    this.log(`Urutan main diacak: ${orderText}.`, 'good');
     this.log('Game dimulai! Work smart, slay KPI, jangan lupa ngopi.', 'good');
     this.emit();
     this.maybeBotTurn();
   }
 
-  public usePowerUp(powerUp: PowerUpType): void {
+  public usePowerUp(powerUp: PowerUpType, actorId?: string): void {
     const active = this.activePlayer();
     if (!active || this.state.phase !== 'TURN_WAIT' || powerUp === 'TAMENG_AUDIT' || this.state.usedPowerUpThisTurn) return;
+    if (actorId !== undefined && !this.canActAs(actorId, active.id)) return;
     const idx = active.powerUps.indexOf(powerUp);
     if (idx === -1) return;
     active.powerUps.splice(idx, 1);
@@ -305,9 +378,10 @@ export class LocalGameEngine {
     this.emit();
   }
 
-  public rollDice(): void {
+  public rollDice(actorId?: string): void {
     const active = this.activePlayer();
     if (!active || this.state.phase !== 'TURN_WAIT') return;
+    if (actorId !== undefined && !this.canActAs(actorId, active.id)) return;
     const dieVal = Math.floor(Math.random() * 6) + 1;
     const doubled = this.state.usedPowerUpThisTurn === 'DADU_X2';
     const total = doubled ? dieVal * 2 : dieVal;
@@ -486,6 +560,7 @@ export class LocalGameEngine {
     if (!q || q.revealed || choiceIndex < 0 || choiceIndex > 3) return;
     if (this.state.phase === 'TILE_QUIZ') {
       const targetId = q.targetPlayerId!;
+      if (actorId !== undefined && !this.canActAs(actorId, targetId)) return;
       if (q.answers[targetId]) return;
       q.answers[targetId] = {
         choiceIndex,
@@ -496,6 +571,7 @@ export class LocalGameEngine {
       this.finalizeSingleQuiz();
     } else if (this.state.phase === 'BLITZ_QUIZ') {
       const pid = actorId || this.hostId;
+      if (!this.state.players.some((p) => p.id === pid)) return;
       if (q.answers[pid]) return;
       q.answers[pid] = {
         choiceIndex,
@@ -613,6 +689,7 @@ export class LocalGameEngine {
     const t = this.state.activeTender;
     if (!t || t.revealed || this.state.phase !== 'TILE_TENDER') return;
     const pid = actorId || this.hostId;
+    if (!this.state.players.some((p) => p.id === pid)) return;
     if (t.picks[pid]) return;
     t.picks[pid] = { vendorId, pointsAwarded: 0 };
     this.emit();
@@ -649,19 +726,22 @@ export class LocalGameEngine {
     }, 1800);
   }
 
-  public answerAudit(choiceIndex: number): void {
+  public answerAudit(choiceIndex: number, actorId?: string): void {
     const a = this.state.activeAudit;
     if (!a || a.answered || this.state.phase !== 'TILE_AUDIT') return;
     const target = this.state.players.find((p) => p.id === a.playerId);
     if (!target) return;
+    if (actorId !== undefined && !this.canActAs(actorId, target.id)) return;
     a.answered = true;
     target.stats.totalQuestions += 1;
     a.dodged = choiceIndex === a.verificationQuestion.correctIndex;
     if (a.dodged) {
       target.stats.auditsDodged += 1;
       addScore(target, 100);
+      this.log(`${target.name} lolos audit mendadak (+100)!`, 'good');
     } else {
       addScore(target, -a.penalty);
+      this.log(`${target.name} kena koreksi audit (-${a.penalty}).`, 'bad');
     }
     this.emit();
 
@@ -681,12 +761,14 @@ export class LocalGameEngine {
     }, 1200);
   }
 
-  public pickReimburse(cardId: string): void {
+  public pickReimburse(cardId: string, actorId?: string): void {
     const rb = this.state.activeReimburse;
-    if (!rb || this.state.phase !== 'TILE_REIMBURSE') return;
+    if (!rb || rb.pickedCardId || this.state.phase !== 'TILE_REIMBURSE') return;
     const target = this.state.players.find((p) => p.id === rb.playerId);
     const card = rb.choices.find((c) => c.id === cardId);
     if (!target || !card) return;
+    if (actorId !== undefined && !this.canActAs(actorId, target.id)) return;
+    rb.pickedCardId = card.id;
     const leader = getRanked(this.state.players).find((p) => p.id !== target.id);
     const deltas: { playerId: string; playerName: string; delta: number; note?: string }[] = [];
 
@@ -769,6 +851,7 @@ export class LocalGameEngine {
         revealed: false,
       };
       this.state.phase = 'BLITZ_QUIZ';
+      this.log(`BABAK KUIS REBUTAN Ronde ${this.state.round}! Semua pemain ikut jawab!`, 'warn');
       this.emit();
       this.maybeBotTurn();
       this.later(() => {
@@ -783,6 +866,7 @@ export class LocalGameEngine {
       this.state.round += 1;
       this.state.activePlayerIndex = 0;
       this.state.phase = 'TURN_WAIT';
+      this.log(`Ronde ${this.state.round} dimulai!`, 'neutral');
       this.emit();
       this.maybeBotTurn();
       return;
@@ -803,6 +887,7 @@ export class LocalGameEngine {
         completed: false,
       };
       this.state.phase = 'FINAL_PODIUM';
+      this.log(`Permainan selesai! Juara 1: ${ranked[0].name}!`, 'good');
       this.emit();
       return;
     }
@@ -842,6 +927,11 @@ export class LocalGameEngine {
   public completeWheel(): void {
     if (this.state.wheel) {
       this.state.wheel.completed = true;
+      const target = this.state.players.find((p) => p.id === this.state.wheel?.targetPlayerId);
+      if (target) {
+        target.stats.challengesCompleted += 1;
+        this.log(`${target.name} menyelesaikan tantangan juru kunci dengan sportif!`, 'good');
+      }
       this.emit();
     }
   }
@@ -879,6 +969,7 @@ export class LocalGameEngine {
         maxStreak: 0,
       };
     }
+    this.log('Meja di-reset. Siap main ronde baru!', 'good');
     this.emit();
   }
 
@@ -916,7 +1007,7 @@ export class LocalGameEngine {
         this.later(() => {
           if (token !== this.botToken || !this.state.activeAudit) return;
           const c = this.state.activeAudit.verificationQuestion.correctIndex;
-          this.answerAudit(Math.random() < 0.65 ? c : (c + 1) % 4);
+          this.answerAudit(Math.random() < 0.65 ? c : (c + 1) % 4, target.id);
         }, 1200);
       }
     } else if (this.state.phase === 'TILE_REIMBURSE' && this.state.activeReimburse) {
@@ -925,7 +1016,7 @@ export class LocalGameEngine {
         this.later(() => {
           if (token !== this.botToken || !this.state.activeReimburse) return;
           const cs = this.state.activeReimburse.choices;
-          this.pickReimburse(cs[Math.floor(Math.random() * cs.length)].id);
+          this.pickReimburse(cs[Math.floor(Math.random() * cs.length)].id, target.id);
         }, 1100);
       }
     } else if (this.state.phase === 'TILE_CHALLENGE' && this.state.activeChallenge) {

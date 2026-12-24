@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bot, Check, Copy, LogOut, Play, Plus, Trash2, Trophy, Users, Volume2, VolumeX } from 'lucide-react';
 import { ASSETS } from '../game/assets';
 import { TEAMS } from '../game/board';
@@ -30,6 +30,10 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
 
   const me = room.players.find((p) => p.id === myPlayerId);
   const isHost = Boolean(me?.isHost);
+
+  useEffect(() => {
+    setRewardsDraft(room.settings.rewards);
+  }, [room.settings.rewards]);
 
   const copyInvite = async () => {
     const url = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
@@ -187,7 +191,7 @@ export function LobbyView({ room, myPlayerId, muted, onToggleMute, onLeave, acti
                 maxLength={18}
                 onChange={(e) => setNewName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddHuman()}
-                placeholder="Tambah nama teman (mode lokal)..."
+                placeholder="Tambah nama teman..."
                 className="flex-1 min-w-[180px] px-3.5 py-2.5 rounded-lg bg-[#0E2F26] border border-[#F7F5EE]/18 text-sm text-[#FCFBF7] placeholder:text-[#F7F5EE]/40 focus:outline-none focus:border-[#ECC062]"
               />
               <button

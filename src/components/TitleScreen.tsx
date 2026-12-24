@@ -8,13 +8,14 @@ const SAVED_NAME_KEY = 'gaskeun_kpi_name';
 
 interface TitleScreenProps {
   connected: boolean;
+  busy?: boolean;
   error: string | null;
   initialRoomCode: string;
   onCreate: (name: string, playStyle: PlayStyle, mode: GameMode) => void;
   onJoin: (code: string, name: string) => void;
 }
 
-export function TitleScreen({ connected, error, initialRoomCode, onCreate, onJoin }: TitleScreenProps) {
+export function TitleScreen({ connected, busy = false, error, initialRoomCode, onCreate, onJoin }: TitleScreenProps) {
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem(SAVED_NAME_KEY) || '';
@@ -59,7 +60,7 @@ export function TitleScreen({ connected, error, initialRoomCode, onCreate, onJoi
               GASKEUN KPI
             </h1>
             <p className="text-xs sm:text-sm font-semibold text-[#ECC062] tracking-wide mt-1.5">
-              Kuis · Poin · Icebreaking
+              Kerja Pelan · Iya-in Aja
             </p>
             <p className="text-sm sm:text-base text-[#ECE7DA]/90 mt-2 max-w-md mx-auto">
               Kerja santai tapi poin tetap slay. Kuis kantor sampai info dunia, misi biar makin bestie — yang paling bawah siap kena tantangan.
@@ -119,7 +120,7 @@ export function TitleScreen({ connected, error, initialRoomCode, onCreate, onJoi
 
           <button
             type="button"
-            disabled={!connected}
+            disabled={!connected || busy}
             onClick={() => onCreate(effectiveName, 'LOCAL', mode)}
             className="w-full py-3.5 px-4 rounded-xl font-display font-bold text-base bg-[#D99B26] hover:bg-[#ECC062] text-[#1A140A] flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50"
           >
@@ -129,12 +130,12 @@ export function TitleScreen({ connected, error, initialRoomCode, onCreate, onJoi
 
           <button
             type="button"
-            disabled={!connected}
+            disabled={!connected || busy}
             onClick={() => onCreate(effectiveName, 'ONLINE', mode)}
             className="w-full py-3 px-4 rounded-xl font-display font-bold text-sm bg-[#1C5242] hover:bg-[#246652] border border-[#ECC062]/40 text-[#FCFBF7] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
           >
             <Wifi className="w-4 h-4 text-[#ECC062]" />
-            Buat Room Online (Invite Teman)
+            {busy ? 'Menghubungkan Room...' : 'Buat Room Online (Invite Teman)'}
           </button>
 
           {/* Inline Join Room */}
@@ -159,11 +160,11 @@ export function TitleScreen({ connected, error, initialRoomCode, onCreate, onJoi
                 />
                 <button
                   type="button"
-                  disabled={!connected || joinCode.trim().length < 4}
+                  disabled={!connected || busy || joinCode.trim().length < 4}
                   onClick={() => onJoin(joinCode, effectiveName)}
                   className="flex-1 py-2.5 px-4 rounded-xl font-bold text-sm bg-[#F7F5EE] hover:bg-[#FFFFFF] text-[#0E2F26] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
                 >
-                  Gabung
+                  {busy ? 'Masuk...' : 'Gabung'}
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>

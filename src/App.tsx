@@ -15,7 +15,7 @@ import { sound } from './game/sound';
 import { useGameSocket } from './game/useGameSocket';
 
 export default function App() {
-  const { connected, roomState, playerId, error, createRoom, joinRoom, leaveRoom, actions } = useGameSocket();
+  const { connected, busy, roomState, playerId, error, createRoom, joinRoom, leaveRoom, actions } = useGameSocket();
   const [muted, setMuted] = useState(false);
   const initialRoomCode = new URLSearchParams(window.location.search).get('room')?.toUpperCase() || '';
 
@@ -76,6 +76,7 @@ export default function App() {
     return (
       <TitleScreen
         connected={connected}
+        busy={busy}
         error={error}
         initialRoomCode={initialRoomCode}
         onCreate={createRoom}
